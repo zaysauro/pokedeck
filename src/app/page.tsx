@@ -1,4 +1,5 @@
 import { Hero } from "@/components/home/Hero";
+import { CommunitySpotlight } from "@/components/home/CommunitySpotlight";
 import { AdSlot } from "@/components/social/AdSlot";
 import {
   BuilderCta, Generations, Legends, PopularDecks, PopularFan, RecentlyAdded, Ticker, TypeExplorer,
@@ -8,6 +9,7 @@ export default function Home() {
   return (
     <>
       <Hero />
+      <CommunitySpotlight />
       <Ticker />
       <PopularFan />
       <TypeExplorer />
