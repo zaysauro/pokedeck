@@ -41,12 +41,13 @@ export function Header() {
                 <Link
                   key={n.href}
                   href={n.href}
-                  className={`relative rounded-full px-2.5 py-1.5 text-[13px] transition-colors xl:px-3.5 ${isActive(n.href) ? "text-white" : "text-white/55 hover:text-white"}`}
+                  className={`relative rounded-full px-2.5 py-1.5 text-[13px] transition-colors xl:px-3.5 ${n.href === "/comunidade" ? "font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10 hover:text-white" : isActive(n.href) ? "text-white" : "text-white/55 hover:text-white"}`}
                 >
                   {isActive(n.href) && (
                     <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-full bg-white/10" transition={{ type: "spring", stiffness: 400, damping: 34 }} />
                   )}
                   <span className="relative flex items-center gap-1.5">
+                    {n.href === "/comunidade" && <Users size={13} />}
                     {n.label}
                     {n.href === "/favorites" && favCount > 0 && <Count n={favCount} />}
                     {n.href === "/teams" && teamCount > 0 && <Count n={teamCount} />}
@@ -86,7 +87,7 @@ export function Header() {
           const Icon = n.icon;
           const active = isActive(n.href);
           return (
-            <Link key={n.href} href={n.href} aria-label={n.label} className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0 py-1 text-[9px] tracking-tight ${active ? "text-white" : "text-white/45"}`}>
+            <Link key={n.href} href={n.href} aria-label={n.label} className={`relative flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0 py-1 text-[9px] tracking-tight ${active ? "text-white" : n.href === "/comunidade" ? "text-[var(--accent)]" : "text-white/45"}`}>
               <Icon size={18} />
               <span className="max-w-full truncate">{n.short}</span>
               {active && <motion.span layoutId="tab-dot" className="absolute -bottom-0.5 h-0.5 w-5 rounded-full bg-[var(--accent)]" />}
