@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, Swords } from "lucide-react";
 import { requireViewer } from "@/server/auth";
 import { getMyProfile } from "@/server/trading";
 import { listMyDecks, listSavedDecks } from "@/server/community";
@@ -21,7 +21,8 @@ export default async function MyTcgDecksPage() {
         Monte listas com cartas reais do Pokémon TCG, escreva a estratégia e publique para a comunidade. Seus times de 6 Pokémon continuam em
         {" "}<Link href="/teams" className="underline underline-offset-4">My Decks</Link>.
       </PageHeader>
-      <Link href="/decks-tcg/novo" className="mb-8 inline-flex h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-sm font-medium text-[var(--on-accent)]"><Plus size={16} /> Novo deck TCG</Link>
+      <div className="mb-8 flex flex-wrap gap-2"><Link href="/decks-tcg/novo" className="inline-flex h-11 items-center gap-2 rounded-full bg-[var(--accent)] px-5 text-sm font-medium text-[var(--on-accent)]"><Plus size={16} /> Novo deck TCG</Link>
+        <Link href="/mesa" className="inline-flex h-11 items-center gap-2 rounded-full border border-white/15 px-5 text-sm text-white/85 hover:border-white/40"><Swords size={15} /> Jogar na mesa</Link></div>
       {mine.length === 0 ? (
         <p className="rounded-3xl border border-dashed border-white/10 px-6 py-14 text-center text-sm text-white/45">Você ainda não criou decks TCG.</p>
       ) : (

@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Eye, Globe2, ImageIcon, Minus, Plus, Save, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Eye, Globe2, ImageIcon, Minus, Plus, Save, Swords, Trash2 } from "lucide-react";
 import { deleteDeckAction, saveDeckAction } from "@/app/actions/social";
 import { FORMATS, type DeckCardRow, type DeckDetail } from "@/lib/social/types";
+import { BASIC_ENERGIES, isBasicEnergyName } from "@/lib/tcg/energy";
+import { MIN_DECK } from "@/lib/mesa/game";
+import { TRAINING_DECKS } from "@/lib/mesa/training";
+import type { TcgCard } from "@/lib/tcg/types";
 import { toast } from "@/components/ui/Toast";
 import { CardPicker, toCardInput } from "./CardPicker";
 import { Thumb } from "./CollectionManager";
 
 const field = "w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 text-sm text-white outline-none transition placeholder:text-white/30 focus:border-[var(--accent)]";
-const isBasicEnergy = (c: DeckCardRow) => c.category === "Energia" && /b[aá]sica/i.test(c.card_name);
+const isBasicEnergy = (c: DeckCardRow) => c.category === "Energia" && isBasicEnergyName(c.card_name);
 
 /** TCG deck builder (60-card lists). Publishing makes it public; it never affects trading. */
 export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
@@ -28,6 +32,19 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
   const [cards, setCards] = useState<DeckCardRow[]>(deck?.cards ?? []);
   const [picker, setPicker] = useState(false);
   const [busy, setBusy] = useState(false);
+  // stages are not stored with the deck: they come from the catalogue, only to give advice
+  const [stage, setStage] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = cards.filter((c) => c.category === "Pokémon" && stage[c.card_id] === undefined).map((c) => c.card_id).slice(0, 60);
+    if (!ids.length) return;
+    let live = true;
+    fetch(`/api/tcg?ids=${ids.map(encodeURIComponent).join(",")}`).then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list: TcgCard[]) => {
+      if (live) setStage((s) => ({ ...s, ...Object.fromEntries(ids.map((id) => [id, list.find((c) => c.id === id)?.stage ?? ""])) }));
+    });
+    return () => { live = false; };
+  }, [cards, stage]);
+  const mons = cards.filter((c) => c.category === "Pokémon");
+  const noBasic = mons.length > 0 && mons.every((c) => stage[c.card_id] && stage[c.card_id] !== "Básico");
   const published = deck?.status === "published";
 
   const total = cards.reduce((n, c) => n + c.quantity, 0);
@@ -38,16 +55,35 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
     cards.filter((c) => !isBasicEnergy(c)).forEach((c) => byName.set(c.card_name, (byName.get(c.card_name) ?? 0) + c.quantity));
     for (const [name, n] of byName) if (n > 4) w.push(`${name}: ${n} cópias (máximo de 4 por nome, exceto Energias Básicas).`);
     if (!cards.some((c) => c.category === "Pokémon")) w.push("Inclua pelo menos um Pokémon.");
+    else if (noBasic) w.push("Inclua um Pokémon Básico: sem ele, a partida não começa.");
     return w;
-  }, [cards, total]);
+  }, [cards, total, noBasic]);
+  const playable = total >= MIN_DECK && mons.length > 0 && !noBasic;
 
   const setQty = (id: string, q: number) => setCards((list) => list.flatMap((c) => (c.card_id === id ? (q <= 0 ? [] : [{ ...c, quantity: Math.min(q, 60) }]) : [c])));
 
-  const save = async (publish?: boolean) => {
+  const add = (row: Omit<DeckCardRow, "quantity">) => setCards((list) => {
+    if (list.reduce((n, c) => n + c.quantity, 0) >= 60) return list;
+    return list.some((c) => c.card_id === row.card_id) ? list.map((c) => (c.card_id === row.card_id ? { ...c, quantity: c.quantity + 1 } : c)) : [...list, { ...row, quantity: 1 }];
+  });
+  const startFrom = async (source: string) => {
+    const d = TRAINING_DECKS.find((x) => x.source === source)!;
     setBusy(true);
-    const r = await saveDeckAction(deck?.id ?? null, { ...f, cards }, publish);
+    const full: TcgCard[] = await fetch(`/api/tcg?ids=${d.cards.map(([id]) => id).join(",")}`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    setBusy(false);
+    if (d.cards.some(([id]) => !full.some((c) => c.id === id))) return toast("O catálogo de cartas não respondeu. Tente de novo.", "warn");
+    const rows = d.cards.map(([id, quantity]) => { const c = full.find((x) => x.id === id)!; return { card_id: id, card_name: c.name, card_image: c.image ?? null, quantity, category: c.category }; });
+    setCards(rows);
+    const first = rows.find((c) => c.category === "Pokémon");
+    if (first) setF((s) => ({ ...s, cover_image: first.card_image, main_card_id: first.card_id, main_card_name: first.card_name }));
+  };
+
+  const save = async (publish?: boolean, play = false) => {
+    setBusy(true);
+    const r = await saveDeckAction(deck?.id ?? null, { ...f, title: f.title.trim() || "Meu deck", cards }, publish);
     setBusy(false);
     if (!r.ok) return toast(r.error, "warn");
+    if (play) return router.push(`/mesa?deck=deck:${r.data}`);
     toast(publish === true ? "Deck publicado!" : publish === false ? "Deck voltou para rascunho" : "Deck salvo");
     if (publish === true) router.push(`/d/${r.data}`);
     else if (!deck) router.replace(`/decks-tcg/${r.data}`);
@@ -55,7 +91,7 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-6">
         <div className="space-y-4 rounded-3xl border border-white/10 bg-ink-2 p-5">
           <input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={60} placeholder="Nome do deck" aria-label="Nome do deck" className="display w-full bg-transparent text-5xl text-white outline-none placeholder:text-white/20" />
@@ -68,12 +104,25 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
         </div>
 
         <div className="rounded-3xl border border-white/10 bg-ink-2 p-5">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="eyebrow">Lista de cartas <span className={`ml-2 font-mono ${total === 60 ? "text-emerald-300" : "text-white/60"}`}>{total}/60</span></p>
             <button type="button" onClick={() => setPicker(true)} disabled={total >= 60} className="flex h-10 items-center gap-2 rounded-full bg-[var(--accent)] px-4 text-sm font-medium text-[var(--on-accent)] disabled:opacity-40"><Plus size={15} /> Adicionar cartas</button>
           </div>
+          <div className="mb-4 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs text-white/65">Energias básicas</span>
+            {BASIC_ENERGIES.map((e) => (
+              <button key={e.id} type="button" disabled={total >= 60} aria-label={`Adicionar ${e.name}`} onClick={() => add({ card_id: e.id, card_name: e.name, card_image: e.image, category: "Energia" })} className="flex h-9 items-center gap-1.5 rounded-full border border-white/15 pl-2.5 pr-3 text-xs text-white/85 transition hover:border-white/40 active:scale-95 disabled:opacity-40">
+                <span className="h-3 w-3 rounded-full" style={{ background: e.color }} />{e.type}
+              </button>
+            ))}
+          </div>
           {cards.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-white/10 py-12 text-center text-sm text-white/40">Busque cartas do catálogo TCG para montar sua lista.</p>
+            <div className="rounded-2xl border border-dashed border-white/10 px-4 py-10 text-center">
+              <p className="text-sm text-white/65">Busque cartas do catálogo ou comece de um baralho pronto e troque o que quiser.</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {TRAINING_DECKS.map((d) => <button key={d.source} type="button" disabled={busy} onClick={() => void startFrom(d.source)} className="h-10 rounded-full border border-white/15 px-4 text-sm text-white/85 hover:border-white/40 disabled:opacity-40">Copiar {d.title}</button>)}
+              </div>
+            </div>
           ) : (
             <ul className="divide-y divide-white/5">
               {cards.map((c) => {
@@ -82,7 +131,7 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
                   <li key={c.card_id} className="flex items-center gap-3 py-2">
                     <Thumb src={c.card_image} alt={c.card_name} w={34} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-white">{c.card_name}</span>
+                      <span className="line-clamp-2 text-sm leading-tight text-white">{c.card_name}</span>
                       <span className="font-mono text-[10px] text-white/35">{c.category ?? "—"} · {c.card_id}</span>
                     </span>
                     <button type="button" title="Usar como capa e Pokémon principal" aria-pressed={Boolean(isCover)} onClick={() => setF({ ...f, cover_image: c.card_image, main_card_id: c.category === "Pokémon" ? c.card_id : f.main_card_id, main_card_name: c.category === "Pokémon" ? c.card_name : f.main_card_name })} className={`grid h-8 w-8 place-items-center rounded-full ${isCover ? "bg-gold/20 text-gold" : "text-white/30 hover:text-white"}`}>
@@ -124,9 +173,10 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
           <p className="mt-3 text-[10px] leading-relaxed text-white/30">Verificação simplificada — não substitui as regras oficiais de legalidade de cada formato.</p>
         </div>
         <div className="flex flex-col gap-2">
-          <button type="button" disabled={busy} onClick={() => save()} className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/15 text-sm text-white/85 hover:border-white/40 disabled:opacity-40"><Save size={15} /> Salvar {published ? "alterações" : "rascunho"}</button>
+          <button type="button" disabled={busy || !playable} onClick={() => save(undefined, true)} className="flex h-12 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-sm font-medium text-[var(--on-accent)] disabled:opacity-40"><Swords size={15} /> Salvar e jogar</button>
+          <button type="button" disabled={busy} onClick={() => save()} className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/15 text-sm text-white/85 hover:border-white/40 disabled:opacity-40"><Save size={15} /> {published ? "Salvar alterações" : "Salvar só para mim"}</button>
           {!published ? (
-            <button type="button" disabled={busy || cards.length === 0 || !f.title.trim()} onClick={() => save(true)} className="flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-sm font-medium text-[var(--on-accent)] disabled:opacity-40"><Globe2 size={15} /> Publicar deck</button>
+            <button type="button" disabled={busy || cards.length === 0 || !f.title.trim()} onClick={() => save(true)} className="flex h-11 items-center justify-center gap-2 rounded-full border border-white/15 text-sm text-white/85 hover:border-white/40 disabled:opacity-40"><Globe2 size={15} /> Publicar na comunidade</button>
           ) : (
             <>
               <Link href={`/d/${deck!.id}`} className="flex h-11 items-center justify-center gap-2 rounded-full bg-white text-sm text-ink"><Eye size={15} /> Ver página pública</Link>
@@ -150,13 +200,11 @@ export function DeckEditor({ deck }: { deck: DeckDetail | null }) {
         onClose={() => setPicker(false)}
         title="Adicionar ao deck"
         subtitle={`${total}/60 cartas`}
+        counts={Object.fromEntries(cards.map((c) => [c.card_id, c.quantity]))}
         onPick={async (b) => {
           const input = await toCardInput(b);
-          setCards((list) => {
-            const hit = list.find((c) => c.card_id === input.card_id);
-            if (hit) return list.map((c) => (c.card_id === input.card_id ? { ...c, quantity: Math.min(c.quantity + 1, 60) } : c));
-            return [...list, { card_id: input.card_id, card_name: input.card_name, card_image: input.card_image ?? null, quantity: 1, category: input.category ?? null }];
-          });
+          if (total >= 60) return toast("O deck já tem 60 cartas.", "warn");
+          add({ card_id: input.card_id, card_name: input.card_name, card_image: input.card_image ?? null, category: input.category ?? null });
           if (!f.cover_image && input.category === "Pokémon") {
             setF((s) => ({ ...s, cover_image: input.card_image ?? null, main_card_id: input.card_id, main_card_name: input.card_name }));
           }

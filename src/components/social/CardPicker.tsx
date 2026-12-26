@@ -34,18 +34,21 @@ export async function toCardInput(b: TcgCardBrief): Promise<CardInput & { catego
 }
 
 /** Modal TCG card search (TCGdex catalog) used by collection, wants and the deck builder. */
-export function CardPicker({ open, onClose, onPick, title, subtitle }: {
+export function CardPicker({ open, onClose, onPick, title, subtitle, counts }: {
   open: boolean;
   onClose: () => void;
   onPick: (card: TcgCardBrief) => void;
   title: string;
   subtitle?: string;
+  /** copies already chosen, by card; also turns on the filter by kind of card */
+  counts?: Record<string, number>;
 }) {
   const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
   const [page, setPage] = useState(1);
-  const { data, loading, error } = useTcgSearch({ ...DEFAULT_TCG_FILTERS, q, page }, null, 24);
+  const { data, loading, error } = useTcgSearch({ ...DEFAULT_TCG_FILTERS, q, page, category: kind }, null, 24);
 
-  useEffect(() => setPage(1), [q]);
+  useEffect(() => setPage(1), [q, kind]);
   useEffect(() => {
     if (!open) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -79,6 +82,9 @@ export function CardPicker({ open, onClose, onPick, title, subtitle }: {
                 <Search size={15} className="text-white/40" />
                 <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome da carta — ex.: Charizard ex, Pikachu" className="flex-1 bg-transparent text-sm outline-none placeholder:text-white/30" />
               </label>
+              {counts && <div className="mt-3 flex flex-wrap gap-1.5">
+                {[["", "Tudo"], ["Pokémon", "Pokémon"], ["Treinador", "Treinador"], ["Energia", "Energia"]].map(([k, l]) => <button key={l} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`h-9 rounded-full px-3.5 text-xs transition ${kind === k ? "bg-white text-ink" : "border border-white/15 text-white/70 hover:text-white"}`}>{l}</button>)}
+              </div>}
               <p className="mt-2 font-mono text-[10px] text-white/35">{data ? `${data.total.toLocaleString("pt-BR")} cartas` : " "}</p>
             </div>
             <div className="flex-1 overflow-y-auto p-4">
@@ -86,7 +92,8 @@ export function CardPicker({ open, onClose, onPick, title, subtitle }: {
               <ul className={`grid grid-cols-3 gap-3 sm:grid-cols-4 ${loading ? "opacity-60" : ""}`}>
                 {(data?.cards ?? []).map((c) => (
                   <li key={c.id}>
-                    <button type="button" onClick={() => onPick(c)} className="group block w-full text-left">
+                    <button type="button" onClick={() => onPick(c)} className="group relative block w-full text-left">
+                      {Boolean(counts?.[c.id]) && <span className="absolute -right-1.5 -top-1.5 z-10 grid h-7 min-w-7 place-items-center rounded-full bg-[var(--accent)] px-1.5 text-sm font-semibold text-[var(--on-accent)]">{counts![c.id]}</span>}
                       <div className="overflow-hidden rounded-[4.5%] ring-1 ring-white/10 transition group-hover:ring-2 group-hover:ring-[var(--accent)]">
                         <TcgImage base={c.image} alt={c.name} />
                       </div>

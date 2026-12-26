@@ -88,6 +88,8 @@ function shuffle(a: number[], rng: Rng) {
   for (let i = a.length - 1; i > 0; i--) { const j = rng(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
 }
 
+/** Hand, prizes and one card to draw. */
+export const MIN_DECK = 14;
 export interface Entrant { name: string; deckTitle: string; sleeve: TableSleeve; user?: string | null; list: { def: CardDef; n: number }[] }
 
 export function newTable(code: string, solo: boolean): State {
