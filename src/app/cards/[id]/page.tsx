@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ArrowLeft, BookOpen } from "lucide-react";
+import { ArrowLeft, BookOpen, Glasses } from "lucide-react";
 import { cardImage, tcgTypeColor } from "@/lib/tcg/constants";
 import { getCard } from "@/services/tcgdex";
 import { CardArt } from "@/components/tcg/CardArt";
@@ -65,6 +65,9 @@ export default async function CardPage({ params }: Params) {
             <CardInfo card={card} />
             <div className="mt-8 flex flex-wrap items-center gap-2">
               <CollectorActions card={card} />
+              <Link href={`/vr?source=card:${encodeURIComponent(card.id)}`} prefetch={false} className="flex h-11 items-center gap-2 rounded-full border border-white/15 px-4 text-sm text-white/80 hover:border-white/40">
+                <Glasses size={15} /> Pegar na mão (3D/VR)
+              </Link>
               {dex && (
                 <Link href={`/pokemon/${dex}`} className="flex h-11 items-center gap-2 rounded-full border border-white/15 px-4 text-sm text-white/80 hover:border-white/40">
                   <BookOpen size={15} /> Ver na Pokédex
