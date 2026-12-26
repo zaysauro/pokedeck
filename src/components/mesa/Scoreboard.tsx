@@ -1,5 +1,6 @@
 "use client";
 
+import { Trophy } from "lucide-react";
 import { SLOTS, type Seat, type TableView } from "@/lib/mesa/game";
 
 /** The active Pokémon of a side, with the HP left. */
@@ -16,17 +17,18 @@ function Player({ v, seat, right }: { v: TableView; seat: Seat; right?: boolean 
   if (!s) return <div className="flex-1" />;
   const a = active(v, seat), k = a?.max ? a.left / a.max : 0;
   const inPlay = SLOTS.filter((x) => s.slots[x].cards.length || s.slots[x].hidden).length;
+  const wins = v.records?.[seat];
   const taken = s.prizes.length ? s.prizes.filter((p) => !p).length : 0;
   return (
     <div className={`min-w-0 flex-1 ${right ? "text-right" : ""}`}>
-      <p className="truncate text-[13px] leading-tight text-white">{seat === v.you ? "Você" : s.name}{v.phase === "play" && v.turn === seat && <span className="sr-only"> (na vez)</span>}</p>
+      <p className={`flex items-center gap-1.5 text-[15px] font-medium leading-tight text-white ${right ? "flex-row-reverse" : ""}`}><span className="truncate">{seat === v.you ? "Você" : s.name}</span>{wins != null && <span role="img" aria-label={`${wins} vitórias no ranking`} className="flex shrink-0 items-center gap-0.5 text-[13px] tabular-nums text-gold"><Trophy size={12} />{wins}</span>}{v.phase === "play" && v.turn === seat && <span className="sr-only"> (na vez)</span>}</p>
       <div className={`mt-1 flex gap-[3px] ${right ? "justify-end" : ""}`} role="img" aria-label={`${taken} de 6 prêmios pegos`}>
         {Array.from({ length: 6 }, (_, i) => <span key={i} className={`h-[9px] w-[7px] rounded-[2px] transition-colors duration-500 ${i < taken ? "bg-[var(--accent)]" : "bg-white/20"}`} />)}
       </div>
       <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-white/15">
         <div className="h-full rounded-full transition-[width,background-color] delay-[450ms] duration-500" style={{ width: `${k * 100}%`, marginLeft: right ? "auto" : 0, background: k > 0.5 ? "#5fd36a" : k > 0.25 ? "#ffc53d" : "#ff4b33" }} />
       </div>
-      <p className="mt-1 truncate text-[11px] leading-tight text-white/65">{a ? `${a.name}${a.max ? ` ${a.left}/${a.max}` : ""}` : inPlay ? "Sem Ativo" : " "}</p>
+      <p className="mt-1 truncate text-xs leading-tight text-white/70">{a ? `${a.name}${a.max ? ` ${a.left}/${a.max}` : ""}` : inPlay ? "Sem Ativo" : " "}</p>
     </div>
   );
 }
@@ -40,12 +42,12 @@ export function Scoreboard({ view: v, status, note }: { view: TableView; status:
       <div className="flex items-center gap-4">
         <Player v={v} seat={v.you} />
         <div className="shrink-0 text-center">
-          <p className="display text-[34px] leading-none tabular-nums text-white" aria-label={`${score(v.you)} a ${score(them)}`}>{score(v.you)}<span className="mx-1.5 text-xl text-white/45">×</span>{score(them)}</p>
-          {(v.wins[0] > 0 || v.wins[1] > 0) && <p className="mt-1 text-[11px] tabular-nums text-gold">Partidas {v.wins[v.you]} a {v.wins[them]}</p>}
+          <p className="display text-[40px] leading-none tabular-nums text-white" aria-label={`${score(v.you)} a ${score(them)}`}>{score(v.you)}<span className="mx-1.5 text-xl text-white/45">×</span>{score(them)}</p>
+          {(v.wins[0] > 0 || v.wins[1] > 0) && <p className="mt-1 text-xs tabular-nums text-gold">Partidas {v.wins[v.you]} a {v.wins[them]}</p>}
         </div>
         <Player v={v} seat={them} right />
       </div>
-      <p aria-live="polite" className={`mt-1.5 text-center text-xs ${mine ? "text-[var(--accent)]" : "text-white/75"}`}>{status}{note && <span className="text-gold"> · {note}</span>}</p>
+      <p aria-live="polite" className={`mt-1.5 text-center text-[13px] ${mine ? "text-[var(--accent)]" : "text-white/75"}`}>{status}{note && <span className="text-gold"> · {note}</span>}</p>
     </section>
   );
 }

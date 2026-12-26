@@ -70,6 +70,13 @@ body {
   line-height: 0.9;
 }
 
+/* Match table: sporty lettering with even numbers, instead of the editorial serif */
+.game {
+  --font-display: var(--font-game), system-ui, sans-serif;
+  font-family: var(--font-game), system-ui, sans-serif;
+}
+.game .display { font-weight: 800; letter-spacing: -0.01em; line-height: 1; }
+
 .eyebrow {
   font-family: var(--font-mono);
   font-size: 11px;

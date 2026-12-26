@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/Toast";
 import type { MatchEngine, Ref } from "@/components/vr/engine/match";
 import type { XrMode } from "@/components/vr/engine/engine";
 import { useTable, type SavedSeat } from "./api";
+import { gameFontReady } from "@/lib/mesa/font";
 import { plain } from "@/lib/mesa/battle";
 import { Attacks } from "./Attacks";
 import { RulesBook } from "./RulesBook";
@@ -53,7 +54,7 @@ export function MatchStage({ code, seat }: { code: string; seat: SavedSeat }) {
 
   useEffect(() => {
     let alive = true;
-    import("@/components/vr/engine/match").then(async ({ MatchEngine }) => {
+    Promise.all([import("@/components/vr/engine/match"), gameFontReady()]).then(async ([{ MatchEngine }]) => {
       if (!alive || !host.current) return;
       const e = new MatchEngine(host.current, { onSelect: (r) => { setSel(r); setSure(false); }, onAct: (a) => actRef.current(a), onSession: setSession });
       engine.current = e;
@@ -191,9 +192,10 @@ export function MatchStage({ code, seat }: { code: string; seat: SavedSeat }) {
         </div>
       )}
       {view && over && told && !session && (
-        <div className="match-result pointer-events-none absolute inset-x-0 top-[34%] z-10 text-center">
+        <div className="match-result pointer-events-none absolute inset-x-0 top-[30%] z-10 bg-[linear-gradient(transparent,rgb(11_11_13/.8)_22%,rgb(11_11_13/.8)_78%,transparent)] py-12 text-center">
           <p className="display text-6xl text-white [text-shadow:0_4px_30px_#000] md:text-8xl">{view.solo ? `${view.sides[view.winner!]!.name} venceu` : view.winner === view.you ? "Você venceu" : "Você perdeu"}</p>
           <p className="mt-3 text-lg text-white/85 [text-shadow:0_2px_12px_#000]">{view.log.filter((l) => l.by === null && / venceu: /.test(l.text)).at(-1)?.text.split(" venceu: ")[1]}</p>
+          {!view.solo && <p className="mx-auto mt-2 max-w-md px-4 text-base text-gold [text-shadow:0_2px_12px_#000]">{!view.ranked ? "Esta partida não contou no ranking: os dois precisam entrar na conta." : view.winner === view.you && view.records?.[view.you] ? `${view.records[view.you]} ${view.records[view.you] === 1 ? "vitória" : "vitórias"} no ranking` : null}</p>}
         </div>
       )}
       {view?.phase === "setup" && me && !me.ready && !me.slots.active.cards.length && !sel && (

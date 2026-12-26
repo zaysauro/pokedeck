@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GAME_FONT } from "@/lib/mesa/font";
 import { CARD_H, CARD_W, GONE_GLSL } from "./card";
 import type { Pose } from "./layout";
 
@@ -109,7 +110,7 @@ export class Shout {
     const el = document.createElement("canvas"), W = (el.width = 768), H = (el.height = 320), c = el.getContext("2d")!;
     c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
     const write = (t: string, y: number, px: number, fill: string) => {
-      c.font = `800 ${px}px system-ui, sans-serif`; c.lineWidth = px * 0.17; c.strokeStyle = "rgba(12,8,6,.92)";
+      c.font = `800 ${px}px ${GAME_FONT}`; c.lineWidth = px * 0.17; c.strokeStyle = "rgba(12,8,6,.92)";
       c.strokeText(t, W / 2, y, W - 40); c.fillStyle = fill; c.fillText(t, W / 2, y, W - 40);
     };
     write(text, o.small ? 118 : H / 2, text.length > 7 ? 104 : 190, o.color);

@@ -63,6 +63,8 @@ export interface State {
   /** the turn is over and waits only for a new Active Pokémon */
   ending?: boolean;
   wins?: [number, number];
+  /** accounts in each seat, null for guests; never sent to the players */
+  users?: [string | null, string | null];
 }
 
 export type Action =
@@ -86,7 +88,7 @@ function shuffle(a: number[], rng: Rng) {
   for (let i = a.length - 1; i > 0; i--) { const j = rng(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
 }
 
-export interface Entrant { name: string; deckTitle: string; sleeve: TableSleeve; list: { def: CardDef; n: number }[] }
+export interface Entrant { name: string; deckTitle: string; sleeve: TableSleeve; user?: string | null; list: { def: CardDef; n: number }[] }
 
 export function newTable(code: string, solo: boolean): State {
   return { code, solo, phase: "waiting", defs: [], cards: [], sides: [null as unknown as Side, null], stadium: null, turn: 0, turnNo: 0, first: 0, winner: null, coin: null, log: [], seq: 0 };
@@ -102,6 +104,7 @@ export function sit(s: State, seat: Seat, e: Entrant, rng: Rng) {
   // numbers are dealt at random, so a card's number says nothing about what it is
   shuffle(pile, rng);
   const ids = pile.map((def) => s.cards.push({ def, owner: seat }) - 1);
+  s.users ??= [null, null]; s.users[seat] = e.user ?? null;
   s.sides[seat] = {
     name: e.name, deckTitle: e.deckTitle, sleeve: e.sleeve, deck: ids, hand: [], prizes: [], discard: [], slots: emptySlots(),
     ready: false, searching: false, showHand: false, used: { energy: false, supporter: false },
@@ -586,7 +589,14 @@ export interface TableView {
   fx: Fx[]; wins: [number, number]; todo: string | null; ending: boolean;
   /** attacks of your own Active Pokémon */
   attacks: AttackView[];
+  /** the result goes to the ranking: both players have an account */
+  ranked: boolean;
+  /** ranked wins of each player, null for guests */
+  records?: (number | null)[];
 }
+
+/** Two different accounts face to face. */
+export const isRanked = (s: State) => !s.solo && Boolean(s.users?.[0] && s.users[1] && s.users[0] !== s.users[1]);
 
 /** Everything hidden is left out here, on the server: it never reaches the other player's device. */
 export function viewFor(s: State, you: Seat): TableView {
@@ -612,7 +622,7 @@ export function viewFor(s: State, you: Seat): TableView {
   return {
     code: s.code, solo: s.solo, phase: s.phase, you, turn: s.turn, turnNo: s.turnNo, first: s.first, winner: s.winner, stadium: s.stadium, coin: s.coin, log: s.log,
     cards: Object.fromEntries([...seen].map((c) => [c, { ...s.defs[s.cards[c].def], owner: s.cards[c].owner }])), sides,
-    fx: s.fx ?? [], wins: s.wins ?? [0, 0], todo: s.todo ?? null, ending: Boolean(s.ending), attacks: attacksOf(s, you),
+    fx: s.fx ?? [], wins: s.wins ?? [0, 0], todo: s.todo ?? null, ending: Boolean(s.ending), ranked: isRanked(s), attacks: attacksOf(s, you),
   };
 }
 

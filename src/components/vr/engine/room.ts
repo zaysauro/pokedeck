@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GAME_FONT } from "@/lib/mesa/font";
 import { CARD_H, CARD_W } from "./card";
 import { DESK, type Pose } from "./layout";
 
@@ -144,7 +145,7 @@ export function createButtons(anisotropy: number): DeskButton[] {
       c.strokeStyle = id === "fan" ? "#ffb489" : "rgba(217,181,106,.65)"; c.lineWidth = 4;
       c.beginPath(); c.roundRect(4, 4, W - 8, H - 8, 34); c.fill(); c.stroke();
       c.fillStyle = id === "fan" ? "#15110e" : "#f3f1ee";
-      c.font = "600 52px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.font = `600 52px ${GAME_FONT}`; c.textAlign = "center"; c.textBaseline = "middle";
       c.fillText(label, W / 2, H / 2 + 2, W - 36);
     }, anisotropy);
     const a = (i - (defs.length - 1) / 2) * 0.198, r = 0.333;

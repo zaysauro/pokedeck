@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { GAME_FONT } from "@/lib/mesa/font";
 import { rarityTier } from "@/lib/tcg/constants";
 import { BENCH, SLOTS, type Action, type Fx, type Mark, type Seat, type SlotId, type TableView, type Target } from "@/lib/mesa/game";
 import { RULES } from "@/lib/mesa/rules";
@@ -73,7 +74,7 @@ function createMat(anisotropy: number, warm: boolean) {
       c.strokeStyle = line; c.globalAlpha = strong ? 0.95 : 0.5; c.lineWidth = strong ? 9 : 5;
       c.beginPath(); c.roundRect(X(x) - a / 2, Z(z) - b / 2, a, b, 26); c.stroke();
       c.globalAlpha = strong ? 0.95 : 0.7; c.fillStyle = line; c.textAlign = "center"; c.textBaseline = "middle";
-      c.font = `600 ${strong ? 64 : 50}px system-ui, sans-serif`; c.fillText(label, X(x), Z(z), a - 24);
+      c.font = `600 ${strong ? 64 : 50}px ${GAME_FONT}`; c.fillText(label, X(x), Z(z), a - 24);
     };
     box(...SPOT.active, "ATIVO", true);
     BENCH.forEach((b, i) => box(...SPOT[b], `BANCO ${i + 1}`));
@@ -83,7 +84,7 @@ function createMat(anisotropy: number, warm: boolean) {
     c.globalAlpha = 0.5; c.lineWidth = 5; c.strokeStyle = line;
     const sx = warm ? SPOT.stadium[0] : -SPOT.stadium[0], a = (CARD_H + 0.008) * k, b = (CARD_W + 0.008) * k;
     c.beginPath(); c.roundRect(X(sx) - a / 2, -b / 2, a, b, 26); c.stroke();
-    if (warm) { c.globalAlpha = 0.7; c.fillStyle = line; c.font = "600 44px system-ui, sans-serif"; c.fillText("ESTÁDIO", X(sx), 60, a - 20); }
+    if (warm) { c.globalAlpha = 0.7; c.fillStyle = line; c.font = `600 44px ${GAME_FONT}`; c.fillText("ESTÁDIO", X(sx), 60, a - 20); }
   }, anisotropy);
   mesh.rotation.x = -Math.PI / 2;
   const g = new THREE.Group();
@@ -213,9 +214,9 @@ export class MatchEngine extends CardTableEngine {
       const paint = (t: string) => (c: CanvasRenderingContext2D, W: number, H: number) => {
         c.fillStyle = strong ? "#ff7a2f" : hit ? "#7a1f14" : "#2b201a"; c.strokeStyle = strong ? "#ffb489" : "rgba(217,181,106,.65)"; c.lineWidth = 4;
         c.beginPath(); c.roundRect(4, 4, W - 8, H - 8, 34); c.fill(); c.stroke();
-        c.fillStyle = strong ? "#15110e" : "#f3f1ee"; c.font = "600 50px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillStyle = strong ? "#15110e" : "#f3f1ee"; c.font = `600 50px ${GAME_FONT}`; c.textAlign = "center"; c.textBaseline = "middle";
         const rows = t.split("\n");
-        rows.forEach((l, i) => { c.font = `600 ${rows.length > 1 ? 44 : 50}px system-ui, sans-serif`; c.fillText(l, W / 2, H / 2 + 2 + (i - (rows.length - 1) / 2) * 54, W - 36); });
+        rows.forEach((l, i) => { c.font = `600 ${rows.length > 1 ? 44 : 50}px ${GAME_FONT}`; c.fillText(l, W / 2, H / 2 + 2 + (i - (rows.length - 1) / 2) * 54, W - 36); });
       };
       const { mesh, redraw } = createPlate(BUTTON_W, BUTTON_H, paint(label), this.anisotropy);
       // runs while the base class is still being built, before this class's own fields exist
@@ -621,8 +622,8 @@ export class MatchEngine extends CardTableEngine {
         c.fillStyle = g; c.fillRect(x, 24, w, H - 48);
         if (!page) return;
         c.fillStyle = "#1d1410"; c.textAlign = "left"; c.textBaseline = "alphabetic";
-        c.font = "84px Georgia, serif"; c.fillText(page.title, x + 60, 138, w - 120);
-        c.font = "43px system-ui, sans-serif";
+        c.font = `84px ${GAME_FONT}`; c.fillText(page.title, x + 60, 138, w - 120);
+        c.font = `43px ${GAME_FONT}`;
         let y = 216;
         for (const line of page.lines) {
           let row = "";
@@ -631,7 +632,7 @@ export class MatchEngine extends CardTableEngine {
           }
           c.fillText(row, x + 60, y); y += 78;
         }
-        c.fillStyle = "#7a6650"; c.font = "36px Georgia, serif"; c.textAlign = "center"; c.fillText(String(this.book.page + side + 1), x + w / 2, H - 50);
+        c.fillStyle = "#7a6650"; c.font = `36px ${GAME_FONT}`; c.textAlign = "center"; c.fillText(String(this.book.page + side + 1), x + w / 2, H - 50);
       });
     });
   }
@@ -660,10 +661,10 @@ export class MatchEngine extends CardTableEngine {
       this.board.text = text;
       this.board.redraw((c, W, H) => {
         c.fillStyle = "rgba(20,15,12,.92)"; c.beginPath(); c.roundRect(0, 0, W, H, 50); c.fill();
-        c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillStyle = "#f3f1ee"; c.font = "96px Georgia, serif"; c.fillText(head, 70, 140, W - 140);
-        c.fillStyle = "#d9b56a"; c.font = "48px system-ui, sans-serif";
+        c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillStyle = "#f3f1ee"; c.font = `96px ${GAME_FONT}`; c.fillText(head, 70, 140, W - 140);
+        c.fillStyle = "#d9b56a"; c.font = `48px ${GAME_FONT}`;
         c.fillText(`Placar: você ${6 - left(me)}${them ? ` × ${6 - left(them)} ${them.name}` : ""}${this.away && !v.solo ? " · adversário ausente" : ""}`, 70, 220, W - 140);
-        c.fillStyle = "rgba(243,241,238,.82)"; c.font = "46px system-ui, sans-serif";
+        c.fillStyle = "rgba(243,241,238,.82)"; c.font = `46px ${GAME_FONT}`;
         let y = 320;
         for (const l of lines.reverse()) {
           let row = "";
@@ -709,10 +710,10 @@ export class MatchEngine extends CardTableEngine {
     b.redraw((c, W, H) => {
       const k = left / b.max, color = k > 0.5 ? "#5fd36a" : k > 0.25 ? "#ffc53d" : "#ff4b33";
       c.fillStyle = "rgba(14,10,8,.9)"; c.beginPath(); c.roundRect(0, 0, W, H, 26); c.fill();
-      c.textBaseline = "middle"; c.textAlign = "left"; c.fillStyle = "#fff"; c.font = "800 68px system-ui, sans-serif"; c.fillText(String(left), 18, 42);
+      c.textBaseline = "middle"; c.textAlign = "left"; c.fillStyle = "#fff"; c.font = `800 68px ${GAME_FONT}`; c.fillText(String(left), 18, 42);
       const w = c.measureText(String(left)).width;
-      c.fillStyle = "rgba(255,255,255,.6)"; c.font = "600 40px system-ui, sans-serif"; c.fillText(marks ? "" : `/ ${b.max}`, 28 + w, 48);
-      if (marks) { c.font = "700 42px system-ui, sans-serif"; c.fillStyle = "#6d35a3"; c.beginPath(); c.roundRect(w + 32, 10, W - w - 46, 60, 22); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(marks, w + 32 + (W - w - 46) / 2, 43, W - w - 66); }
+      c.fillStyle = "rgba(255,255,255,.6)"; c.font = `600 40px ${GAME_FONT}`; c.fillText(marks ? "" : `/ ${b.max}`, 28 + w, 48);
+      if (marks) { c.font = `700 42px ${GAME_FONT}`; c.fillStyle = "#6d35a3"; c.beginPath(); c.roundRect(w + 32, 10, W - w - 46, 60, 22); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(marks, w + 32 + (W - w - 46) / 2, 43, W - w - 66); }
       c.fillStyle = "rgba(255,255,255,.16)"; c.beginPath(); c.roundRect(14, H - 42, W - 28, 28, 14); c.fill();
       if (k > 0) { c.fillStyle = color; c.beginPath(); c.roundRect(14, H - 42, Math.max(28, (W - 28) * k), 28, 14); c.fill(); }
     });
