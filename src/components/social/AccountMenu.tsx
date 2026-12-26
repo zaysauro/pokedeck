@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeftRight, Bell, BookMarked, Layers3, LogIn, LogOut, MessageCircle, Settings, User } from "lucide-react";
+import { ArrowLeftRight, Bell, BookMarked, Glasses, Layers3, LogIn, LogOut, MessageCircle, Settings, User } from "lucide-react";
 import { refreshSession, useSession } from "@/hooks/useSession";
 import { markNotificationsReadAction, signOutAction } from "@/app/actions/social";
 import type { NotificationRow } from "@/lib/social/types";
@@ -52,6 +52,7 @@ export function AccountMenu() {
     { href: "/trocas", label: "Trocas", icon: ArrowLeftRight, n: b.matches },
     { href: "/mensagens", label: "Mensagens", icon: MessageCircle, n: b.messages },
     { href: "/decks-tcg", label: "Meus decks TCG", icon: Layers3 },
+    { href: "/vr", label: "Cartas em VR", icon: Glasses },
     { href: "/conta", label: p ? "Configurações" : "Criar perfil", icon: Settings },
   ].filter(Boolean) as { href: string; label: string; icon: typeof User; n?: number }[];
 
