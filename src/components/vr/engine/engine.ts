@@ -23,8 +23,9 @@ export interface EngineEvents {
   onNextSleeve(): void;
 }
 
-type Place = "home" | "held" | "desk" | "air";
-interface Card {
+export interface SleeveSkin { texture: THREE.Texture; film: THREE.Color; holo: boolean }
+export type Place = "home" | "held" | "desk" | "air";
+export interface Card {
   data: VrCard; key: string; mesh: THREE.Mesh<THREE.BufferGeometry, CardMaterial>;
   home: Pose; rest: Pose; place: Place;
   /** pose of the card relative to the hand holding it */
@@ -32,7 +33,7 @@ interface Card {
   flipT: number; flip: number; zoomT: number; hover: number; fanned: boolean;
 }
 
-interface Hand {
+export interface Hand {
   i: number; ray: THREE.Object3D; gripSpace: THREE.Object3D; joints: THREE.XRHandSpace;
   source: XRInputSource | null; active: boolean; isHand: boolean;
   p: THREE.Vector3; q: THREE.Quaternion; tip: THREE.Vector3; o: THREE.Vector3; d: THREE.Vector3;
@@ -43,7 +44,7 @@ interface Hand {
 
 const Y = new THREE.Vector3(0, 1, 0);
 const TABLE_BELOW_EYES = 0.5;
-const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+export const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 /**
  * The card table. One scene serves the browser (mouse/touch), VR and AR.
@@ -54,60 +55,61 @@ const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
  * owner (desk → hand → other hand → desk) is continuous.
  */
 export class CardTableEngine {
-  private renderer: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(50, 1, 0.01, 40);
-  private stage = new THREE.Group();
-  private room = createRoom();
-  private desk = createDesk();
-  private shadows = new Shadows(VR_MAX_CARDS);
-  private buttons: DeskButton[];
-  private plate: ReturnType<typeof createPlate>;
-  private geometry = createCardGeometry();
-  private back: THREE.Texture;
+  protected renderer: THREE.WebGLRenderer;
+  protected scene = new THREE.Scene();
+  protected camera = new THREE.PerspectiveCamera(50, 1, 0.01, 40);
+  protected stage = new THREE.Group();
+  protected room = createRoom();
+  protected desk = createDesk();
+  protected shadows = new Shadows(170);
+  protected buttons: DeskButton[];
+  protected plate: ReturnType<typeof createPlate>;
+  protected geometry = createCardGeometry();
+  protected back: THREE.Texture;
   /** null = bare cards, showing PokéDeck's own back */
-  private sleeve: { texture: THREE.Texture; film: THREE.Color; holo: boolean } | null = null;
-  private sleeveJob = 0;
-  private blank = new THREE.DataTexture(new Uint8Array([20, 18, 16, 255]), 1, 1);
-  private textures: CardTextures;
-  private cards: Card[] = [];
-  private hands: Hand[] = [];
-  private fan: { hand: Hand; grip: Pose; page: number; since: number } | null = null;
-  private fanPage = 0;
-  private ro: ResizeObserver;
-  private last = 0;
-  private time = 0;
-  private deckTop = 0;
-  private mode: XrMode | null = null;
-  private needsCenter = false;
+  protected sleeve: SleeveSkin | null = null;
+  protected sleeveJob = 0;
+  protected blank = new THREE.DataTexture(new Uint8Array([20, 18, 16, 255]), 1, 1);
+  protected textures: CardTextures;
+  protected cards: Card[] = [];
+  protected hands: Hand[] = [];
+  protected fan: { hand: Hand; grip: Pose; page: number; since: number } | null = null;
+  protected fanPage = 0;
+  protected ro: ResizeObserver;
+  protected last = 0;
+  protected time = 0;
+  protected deckTop = 0;
+  protected mode: XrMode | null = null;
+  protected needsCenter = false;
   /** false when the headset only reports poses relative to the starting eye position */
-  private floorTracked = true;
-  private head = pose();
-  private disposed = false;
-  private anisotropy: number;
-  private calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  protected floorTracked = true;
+  protected head = pose();
+  protected disposed = false;
+  protected anisotropy: number;
+  protected calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /* browser view */
-  private look = { yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
-  private base = { pitch: -0.7 };
-  private inspected: Card | null = null;
-  private view = { yaw: 0, yawT: 0, pitch: 0, pitchT: 0, zoom: 1, zoomT: 1, panX: 0, panY: 0 };
-  private pointers = new Map<number, { x: number; y: number }>();
-  private drag: { x: number; y: number; moved: boolean; vx: number; vy: number; t: number } | null = null;
-  private pinch = 0;
-  private ndc = new THREE.Vector2(0, 0);
-  private hoverCard: Card | null = null;
+  protected look = { yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
+  protected base = { pitch: -0.7 };
+  protected inspected: Card | null = null;
+  protected view = { yaw: 0, yawT: 0, pitch: 0, pitchT: 0, zoom: 1, zoomT: 1, panX: 0, panY: 0 };
+  protected pointers = new Map<number, { x: number; y: number }>();
+  protected drag: { x: number; y: number; moved: boolean; vx: number; vy: number; t: number } | null = null;
+  protected taken = false;
+  protected pinch = 0;
+  protected ndc = new THREE.Vector2(0, 0);
+  protected hoverCard: Card | null = null;
 
   /* scratch objects (no allocations per frame) */
-  private inv = new THREE.Matrix4();
-  private invQ = new THREE.Quaternion();
-  private t1 = pose();
-  private t2 = pose();
-  private v1 = new THREE.Vector3();
-  private v2 = new THREE.Vector3();
-  private q1 = new THREE.Quaternion();
+  protected inv = new THREE.Matrix4();
+  protected invQ = new THREE.Quaternion();
+  protected t1 = pose();
+  protected t2 = pose();
+  protected v1 = new THREE.Vector3();
+  protected v2 = new THREE.Vector3();
+  protected q1 = new THREE.Quaternion();
 
-  constructor(private host: HTMLElement, private events: EngineEvents) {
+  constructor(protected host: HTMLElement, protected events: EngineEvents) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.xr.enabled = true;
@@ -120,7 +122,7 @@ export class CardTableEngine {
     this.back = createBackTexture(this.anisotropy);
     this.blank.needsUpdate = true;
     this.textures = new CardTextures(this.anisotropy);
-    this.buttons = createButtons(this.anisotropy);
+    this.buttons = this.makeButtons();
     this.plate = createPlate(0.46, 0.1, () => undefined, this.anisotropy);
     this.plate.mesh.position.set(0, 0.3, -1.05);
     this.plate.mesh.scale.setScalar(1.7);
@@ -142,6 +144,16 @@ export class CardTableEngine {
     // fires after three.js has restored its own state, so the browser view can be resized safely
     this.renderer.xr.addEventListener("sessionend", () => this.leave());
     this.renderer.setAnimationLoop((t, frame) => this.tick(t, frame));
+  }
+
+  /* hooks for scenes built on top of this one */
+  protected makeButtons(): DeskButton[] { return createButtons(this.anisotropy); }
+  /** Browser: a press began. Returning true takes over the drag. */
+  protected dragStart(): boolean { return false; }
+  protected dragEnd(_moved: boolean) {}
+  protected tapped() {
+    if (this.inspected) { if (this.cameraHits(this.inspected)) this.flipInspected(); else this.inspect(null); }
+    else { const c = this.pickFromCamera(); if (c) this.inspect(this.cards.indexOf(c)); }
   }
 
   /* ================================================================== decks */
@@ -186,31 +198,32 @@ export class CardTableEngine {
     this.look = { yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
   }
 
+  protected async makeSleeve(choice: SleeveChoice, custom: string | null): Promise<SleeveSkin | null> {
+    if (choice.id === "none") return null;
+    const el = document.createElement("canvas");
+    await drawSleeve(el, choice.id, custom);
+    const texture = new THREE.CanvasTexture(el);
+    texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = this.anisotropy;
+    return { texture, film: new THREE.Color(sleeveOf(choice.id).color), holo: choice.holo };
+  }
   async setSleeve(choice: SleeveChoice, custom: string | null) {
     const job = ++this.sleeveJob;
-    let next: typeof this.sleeve = null;
-    if (choice.id !== "none") {
-      const el = document.createElement("canvas");
-      await drawSleeve(el, choice.id, custom);
-      if (this.disposed || job !== this.sleeveJob) return; // a newer choice was made meanwhile
-      const texture = new THREE.CanvasTexture(el);
-      texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = this.anisotropy;
-      next = { texture, film: new THREE.Color(sleeveOf(choice.id).color), holo: choice.holo };
-    }
+    const next = await this.makeSleeve(choice, custom);
+    if (this.disposed || job !== this.sleeveJob) { next?.texture.dispose(); return; } // a newer choice was made meanwhile
     const old = this.sleeve;
     this.sleeve = next;
     for (const c of this.cards) this.applySleeve(c.mesh.material);
     old?.texture.dispose();
   }
-  private applySleeve(m: CardMaterial) {
-    const s = this.sleeve, u = m.uniforms;
+  protected applySleeve(m: CardMaterial, s = this.sleeve) {
+    const u = m.uniforms;
     u.uBack.value = s?.texture ?? this.back;
     u.uSleeve.value = s ? 1 : 0;
     u.uBackFoil.value = s?.holo ? 0.55 : 0;
     if (s) (u.uFilm.value as THREE.Color).copy(s.film);
   }
 
-  private highRes(c: Card) {
+  protected highRes(c: Card) {
     void this.textures.loadHigh(c.key, c.data.image,
       (t) => { c.mesh.material.uniforms.uFront.value = t; c.mesh.material.uniforms.uReady.value = 1; },
       (key, low) => { const old = this.cards.find((x) => x.key === key); if (old) old.mesh.material.uniforms.uFront.value = low; });
@@ -241,7 +254,7 @@ export class CardTableEngine {
   }
   zoomBy(f: number) { this.view.zoomT = THREE.MathUtils.clamp(this.view.zoomT * f, 1, 3.4); }
 
-  private resize() {
+  protected resize() {
     const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
     if (this.renderer.xr.isPresenting) return;
     this.camera.aspect = w / h;
@@ -251,7 +264,7 @@ export class CardTableEngine {
     this.renderer.setSize(w, h, false);
   }
 
-  private bindPointer(el: HTMLCanvasElement) {
+  protected bindPointer(el: HTMLCanvasElement) {
     const at = (e: PointerEvent | WheelEvent) => {
       const r = el.getBoundingClientRect();
       this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -263,6 +276,7 @@ export class CardTableEngine {
       at(e);
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.pointers.size === 2) this.pinch = spread();
+      this.taken = this.pointers.size === 1 && this.dragStart();
       this.drag = { x: e.clientX, y: e.clientY, moved: this.pointers.size > 1, vx: 0, vy: 0, t: e.timeStamp };
     });
     el.addEventListener("pointermove", (e) => {
@@ -283,7 +297,7 @@ export class CardTableEngine {
       const d = this.drag;
       if (!d) return;
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > (e.pointerType === "mouse" ? 4 : 9)) d.moved = true;
-      if (!d.moved) return;
+      if (!d.moved || this.taken) return;
       const dt = Math.max(1, e.timeStamp - d.t); d.t = e.timeStamp;
       d.vx = d.vx * 0.6 + (dx / dt) * 0.4; d.vy = d.vy * 0.6 + (dy / dt) * 0.4;
       if (this.inspected) {
@@ -299,6 +313,7 @@ export class CardTableEngine {
       const d = this.drag;
       if (this.pointers.size) { if (d) d.moved = true; return; }
       this.drag = null;
+      if (this.taken) { this.taken = false; at(e); this.dragEnd(Boolean(d?.moved) && e.type !== "pointercancel"); if (d?.moved || e.type === "pointercancel") return; }
       if (!d || e.type === "pointercancel") return;
       if (d.moved) {
         if (e.timeStamp - d.t > 60) return; // finger stopped before lifting: no throw
@@ -306,8 +321,7 @@ export class CardTableEngine {
         return;
       }
       at(e);
-      if (this.inspected) { if (this.cameraHits(this.inspected)) this.flipInspected(); else this.inspect(null); }
-      else { const c = this.pickFromCamera(); if (c) this.inspect(this.cards.indexOf(c)); }
+      this.tapped();
       this.hoverCard = null;
     };
     el.addEventListener("pointerup", up);
@@ -320,25 +334,25 @@ export class CardTableEngine {
     }, { passive: false });
   }
 
-  private cameraRay() {
+  protected cameraRay() {
     this.v1.set(this.ndc.x, this.ndc.y, 0.5).unproject(this.camera);
     this.v2.copy(this.camera.position);
     this.v1.sub(this.v2).normalize();
     this.v2.sub(this.stage.position); // the stage is never rotated in the browser view
     return { o: this.v2.clone(), d: this.v1.clone() };
   }
-  private pickFromCamera(): Card | null {
+  protected pickFromCamera(): Card | null {
     const { o, d } = this.cameraRay();
     return this.pickByRay(o, d, () => true).card;
   }
-  private cameraHits(c: Card) {
+  protected cameraHits(c: Card) {
     const { o, d } = this.cameraRay();
     return this.rayQuad(o, d, c.mesh.position, c.mesh.quaternion, CARD_W, CARD_H) !== null;
   }
 
   /* ================================================================== picking (stage space) */
 
-  private rayQuad(o: THREE.Vector3, d: THREE.Vector3, p: THREE.Vector3, q: THREE.Quaternion, w: number, h: number): number | null {
+  protected rayQuad(o: THREE.Vector3, d: THREE.Vector3, p: THREE.Vector3, q: THREE.Quaternion, w: number, h: number): number | null {
     this.q1.copy(q).invert();
     const lo = this.t1.p.copy(o).sub(p).applyQuaternion(this.q1);
     const ld = this.t2.p.copy(d).applyQuaternion(this.q1);
@@ -347,12 +361,12 @@ export class CardTableEngine {
     if (t <= 0 || Math.abs(lo.x + ld.x * t) > w / 2 || Math.abs(lo.y + ld.y * t) > h / 2) return null;
     return t;
   }
-  private quadDistance(pt: THREE.Vector3, p: THREE.Vector3, q: THREE.Quaternion, w: number, h: number) {
+  protected quadDistance(pt: THREE.Vector3, p: THREE.Vector3, q: THREE.Quaternion, w: number, h: number) {
     this.q1.copy(q).invert();
     const l = this.t1.p.copy(pt).sub(p).applyQuaternion(this.q1);
     return Math.hypot(Math.max(0, Math.abs(l.x) - w / 2), Math.max(0, Math.abs(l.y) - h / 2), l.z);
   }
-  private pickByRay(o: THREE.Vector3, d: THREE.Vector3, ok: (c: Card) => boolean) {
+  protected pickByRay(o: THREE.Vector3, d: THREE.Vector3, ok: (c: Card) => boolean) {
     let card: Card | null = null, best = 2.5;
     for (const c of this.cards) {
       if (!ok(c)) continue;
@@ -398,7 +412,7 @@ export class CardTableEngine {
   }
   exit() { void this.renderer.xr.getSession()?.end(); }
 
-  private leave() {
+  protected leave() {
     if (!this.mode) return;
     this.mode = null;
     this.fan = null;
@@ -414,7 +428,7 @@ export class CardTableEngine {
     this.events.onSession(null);
   }
 
-  private createHand(i: number): Hand {
+  protected createHand(i: number): Hand {
     const xr = this.renderer.xr;
     const ray = xr.getController(i), gripSpace = xr.getControllerGrip(i), joints = xr.getHand(i);
     const view = createControllerView(), handView = new HandView(), { line, dot } = createRay();
@@ -434,13 +448,13 @@ export class CardTableEngine {
     return h;
   }
 
-  private pulse(h: Hand, strength: number, ms: number) {
+  protected pulse(h: Hand, strength: number, ms: number) {
     const a = h.source?.gamepad?.hapticActuators?.[0] as unknown as { pulse?: (s: number, ms: number) => Promise<unknown> } | undefined;
     void a?.pulse?.(strength, ms)?.catch(() => undefined);
   }
 
   /** Puts the desk in front of the person, half a metre below the eyes (works sitting or standing). */
-  private center() {
+  protected center() {
     this.v1.set(0, 0, -1).applyQuaternion(this.head.q);
     this.stage.position.set(this.head.p.x, this.head.p.y - TABLE_BELOW_EYES, this.head.p.z);
     this.stage.quaternion.setFromAxisAngle(Y, Math.atan2(-this.v1.x, -this.v1.z));
@@ -448,7 +462,7 @@ export class CardTableEngine {
     this.room.group.position.set(this.head.p.x, this.floorTracked ? 0 : this.head.p.y - 1.25, this.head.p.z);
   }
 
-  private press(h: Hand) {
+  protected press(h: Hand) {
     if (h.held) return;
     if (h.hoverButton) return this.pushButton(h.hoverButton, h);
     const c = h.hoverCard;
@@ -473,7 +487,7 @@ export class CardTableEngine {
     this.pulse(h, 0.45, 28);
   }
 
-  private facingHead(h: Hand, lift: number, out: Pose): Pose {
+  protected facingHead(h: Hand, lift: number, out: Pose): Pose {
     this.toStage(this.v1.copy(this.head.p));
     out.p.copy(h.p); out.p.y += lift;
     const m = new THREE.Matrix4().lookAt(this.v1, out.p, Y);
@@ -481,7 +495,7 @@ export class CardTableEngine {
     return out;
   }
 
-  private release(h: Hand) {
+  protected release(h: Hand) {
     const c = h.held;
     if (!c) return;
     h.held = null;
@@ -507,7 +521,7 @@ export class CardTableEngine {
     c.place = "air"; // stays where it was let go, to be looked at from any side
   }
 
-  private toggleFan(h: Hand) {
+  protected toggleFan(h: Hand) {
     if (this.fan?.hand === h) { this.fan = null; this.pulse(h, 0.25, 16); return; }
     const want = this.facingHead(h, 0.03, this.t2);
     this.invQ.copy(h.q).invert();
@@ -518,16 +532,16 @@ export class CardTableEngine {
     this.pulse(h, 0.5, 34);
   }
 
-  private pageBy(d: number) {
+  protected pageBy(d: number) {
     const free = this.cards.filter((c) => c.place === "home").length;
     const pages = Math.max(1, Math.ceil(free / FAN_SIZE));
     this.fanPage = (this.fanPage + d + pages) % pages;
   }
 
-  private pushButton(b: DeskButton, h: Hand) {
+  protected pushButton(b: DeskButton, h: Hand) {
     b.press = 1;
     this.pulse(h, 0.35, 20);
-    const actions: Record<ButtonId, () => void> = {
+    const actions: Partial<Record<ButtonId, () => void>> = {
       prev: () => this.pageBy(-1),
       next: () => this.pageBy(1),
       fan: () => {
@@ -543,7 +557,7 @@ export class CardTableEngine {
       sleeve: () => this.events.onNextSleeve(),
       exit: () => this.exit(),
     };
-    actions[b.id]();
+    actions[b.id]?.();
   }
 
   tidy() {
@@ -553,9 +567,9 @@ export class CardTableEngine {
 
   /* ================================================================== frame */
 
-  private toStage(v: THREE.Vector3) { return v.applyMatrix4(this.inv); }
+  protected toStage(v: THREE.Vector3) { return v.applyMatrix4(this.inv); }
 
-  private tick(ms: number, frame?: XRFrame) {
+  protected tick(ms: number, frame?: XRFrame) {
     const dt = Math.min((ms - this.last) / 1000 || 0.016, 0.05);
     this.last = ms; this.time += dt;
     if (this.mode && frame) this.updateXr(frame, dt);
@@ -565,7 +579,7 @@ export class CardTableEngine {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private updateCamera(dt: number) {
+  protected updateCamera(dt: number) {
     const k = this.calm ? 1 : damp(9, dt), l = this.look;
     l.yaw += (l.yawT - l.yaw) * k; l.pitch += (l.pitchT - l.pitch) * k;
     const home = this.camera.userData.home as THREE.Vector3 | undefined;
@@ -574,7 +588,7 @@ export class CardTableEngine {
     this.camera.updateMatrixWorld();
   }
 
-  private updateXr(frame: XRFrame, dt: number) {
+  protected updateXr(frame: XRFrame, dt: number) {
     const space = this.renderer.xr.getReferenceSpace();
     const vp = space && frame.getViewerPose(space);
     if (vp) {
@@ -621,7 +635,7 @@ export class CardTableEngine {
     }
   }
 
-  private hover(h: Hand) {
+  protected hover(h: Hand) {
     const before = h.hoverCard;
     h.hoverCard = null; h.hoverButton = null; h.near = false; h.hit = 0.6;
     if (!h.held) {
@@ -638,6 +652,7 @@ export class CardTableEngine {
         let t = r.t;
         h.hoverCard = r.card;
         for (const b of this.buttons) {
+          if (!b.mesh.visible) continue;
           const bt = this.rayQuad(h.o, h.d, b.pose.p, b.pose.q, BUTTON_W, BUTTON_H);
           if (bt !== null && bt < t) { t = bt; h.hoverButton = b; h.hoverCard = null; }
         }
@@ -655,14 +670,14 @@ export class CardTableEngine {
   }
 
   /** Bare hands can also press the desk buttons by touching them. */
-  private poke(h: Hand) {
+  protected poke(h: Hand) {
     if (!h.isHand || h.held) return;
-    const b = this.buttons.find((x) => this.quadDistance(h.tip, x.pose.p, x.pose.q, BUTTON_W, BUTTON_H) < 0.011) ?? null;
+    const b = this.buttons.find((x) => x.mesh.visible && this.quadDistance(h.tip, x.pose.p, x.pose.q, BUTTON_W, BUTTON_H) < 0.011) ?? null;
     if (b && b !== h.poked) this.pushButton(b, h);
     if (b || !h.poked || this.quadDistance(h.tip, h.poked.pose.p, h.poked.pose.q, BUTTON_W, BUTTON_H) > 0.028) h.poked = b;
   }
 
-  private gamepad(h: Hand, dt: number) {
+  protected gamepad(h: Hand, dt: number) {
     const g = h.source?.gamepad;
     if (!g || h.isHand) return;
     const down = (i: number) => Boolean(g.buttons[i]?.pressed);
@@ -682,7 +697,7 @@ export class CardTableEngine {
     }
   }
 
-  private updateCards(dt: number) {
+  protected updateCards(dt: number) {
     const T = this.t1, F = this.t2;
     const fan = this.fan;
     const inFan = new Map<Card, number>();
@@ -759,14 +774,14 @@ export class CardTableEngine {
     }
   }
 
-  private updateInspect(dt: number) {
+  protected updateInspect(dt: number) {
     const v = this.view, k = this.calm ? 1 : damp(12, dt);
     v.yaw += (v.yawT - v.yaw) * k; v.pitch += (v.pitchT - v.pitch) * k; v.zoom += (v.zoomT - v.zoom) * k;
     if (v.zoomT <= 1.01) { v.panX *= 1 - k; v.panY *= 1 - k; }
   }
 
   /** The examined card floats in front of the camera; zooming in lets the pointer choose what to read. */
-  private inspectPose(out: Pose) {
+  protected inspectPose(out: Pose) {
     const v = this.view, tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const fit = Math.max(CARD_H / (2 * tan * 0.66), CARD_W / (2 * tan * this.camera.aspect * 0.72));
     const lean = this.drag || this.calm ? 0 : 1;

@@ -1,7 +1,3 @@
-"use client";
-
-import { load, save } from "@/lib/storage";
-
 /**
  * Card sleeves: PokéDeck's own designs, drawn on a canvas, plus one image the person provides.
  * No WebGL here, so the picker can draw thumbnails without loading the 3D engine.
@@ -23,13 +19,6 @@ export const sleeveOf = (id: SleeveId) => SLEEVES.find((s) => s.id === id) ?? SL
 
 export interface SleeveChoice { id: SleeveId; holo: boolean }
 export const NO_SLEEVE: SleeveChoice = { id: "none", holo: false };
-
-/* ------------------------------------------------------------------ storage (this browser only) */
-
-export interface SavedSleeves { byDeck: Record<string, SleeveChoice>; custom: string | null }
-const KEY = "vr-sleeves-v1";
-export const loadSleeves = async (): Promise<SavedSleeves> => ({ byDeck: {}, custom: null, ...(await load<SavedSleeves>(KEY)) });
-export const saveSleeves = (s: SavedSleeves) => save(KEY, s);
 
 /** Crops any picture to the card shape and shrinks it, so a phone photo does not fill the storage. */
 export async function prepareImage(file: File): Promise<string> {
