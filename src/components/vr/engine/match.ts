@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { rarityTier } from "@/lib/tcg/constants";
-import { BENCH, SLOTS, type Action, type Seat, type SlotId, type TableView, type Target } from "@/lib/mesa/game";
+import { BENCH, SLOTS, type Action, type Fx, type Mark, type Seat, type SlotId, type TableView, type Target } from "@/lib/mesa/game";
 import { RULES } from "@/lib/mesa/rules";
 import type { SleeveChoice, SleeveId } from "@/lib/vr/sleeves";
 import { CARD_H, CARD_T, CARD_W, createCardMaterial } from "./card";
+import { ashes, Cloud, DISSOLVE, Shout, sparks, TYPE_COLOR } from "./battle-fx";
 import { CardTableEngine, damp, type Card, type Hand, type SleeveSkin, type XrMode } from "./engine";
 import { fanOffset, pose, type Pose } from "./layout";
 import { BUTTON_H, BUTTON_W, createPlate, type ButtonId, type DeskButton } from "./room";
@@ -19,7 +20,19 @@ export interface MatchEvents {
   onSession(mode: XrMode | null): void;
 }
 
-interface Piece extends Card { ref: Ref; seat: Seat; cardId: string | null; thick: number; order: number }
+interface Piece extends Card { ref: Ref; seat: Seat; cardId: string | null; thick: number; order: number;
+  /** stays where it is until then, so moves wait for the blow that caused them */
+  wait: number;
+  /** a card back from being destroyed fades in at this moment */
+  appear: number | null;
+  /** short movement on top of the usual place */
+  act: { kind: "lunge" | "shake"; at: number; dir: THREE.Vector3 } | null;
+}
+/** Life of one Pokémon in play, drawn at the foot of its card. */
+interface Bar {
+  mesh: THREE.Mesh; redraw: ReturnType<typeof createPlate>["redraw"]; text: string;
+  top: number; damage: number; shown: number; max: number; marks: Mark[]; wait: number;
+}
 interface Want { key: string; ref: Ref; seat: Seat; at: Pose; thick: number; order: number; from: Pose }
 type Zone = Target | "table";
 
@@ -136,7 +149,15 @@ export class MatchEngine extends CardTableEngine {
   private asked = new Set<string>();
   private mats: THREE.Group;
   private avatar = new Avatar();
-  private counters = new Map<string, { mesh: THREE.Mesh; redraw: ReturnType<typeof createPlate>["redraw"]; text: string }>();
+  private bars = new Map<number, Bar>();
+  // what is happening right now
+  private fxSeen = 0;
+  private script: { at: number; run: () => void }[] = [];
+  private hold = 0;
+  private ghosts: { piece: Piece; at: number; bar: Bar | null; tint: number; lit: boolean }[] = [];
+  private clouds: Cloud[] = [];
+  private shouts: Shout[] = [];
+  private reborn = new Set<number>();
   private glow: THREE.Mesh;
   private dragged: Piece | null = null;
   private dragAt = pose();
@@ -188,12 +209,13 @@ export class MatchEngine extends CardTableEngine {
 
   protected makeButtons(): DeskButton[] {
     const make = (id: ButtonId, label: string, x: number, z: number): DeskButton => {
-      const strong = id === "go";
+      const strong = id === "go", hit = id.startsWith("attack");
       const paint = (t: string) => (c: CanvasRenderingContext2D, W: number, H: number) => {
-        c.fillStyle = strong ? "#ff7a2f" : "#2b201a"; c.strokeStyle = strong ? "#ffb489" : "rgba(217,181,106,.65)"; c.lineWidth = 4;
+        c.fillStyle = strong ? "#ff7a2f" : hit ? "#7a1f14" : "#2b201a"; c.strokeStyle = strong ? "#ffb489" : "rgba(217,181,106,.65)"; c.lineWidth = 4;
         c.beginPath(); c.roundRect(4, 4, W - 8, H - 8, 34); c.fill(); c.stroke();
         c.fillStyle = strong ? "#15110e" : "#f3f1ee"; c.font = "600 50px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
-        c.fillText(t, W / 2, H / 2 + 2, W - 36);
+        const rows = t.split("\n");
+        rows.forEach((l, i) => { c.font = `600 ${rows.length > 1 ? 44 : 50}px system-ui, sans-serif`; c.fillText(l, W / 2, H / 2 + 2 + (i - (rows.length - 1) / 2) * 54, W - 36); });
       };
       const { mesh, redraw } = createPlate(BUTTON_W, BUTTON_H, paint(label), this.anisotropy);
       // runs while the base class is still being built, before this class's own fields exist
@@ -203,7 +225,7 @@ export class MatchEngine extends CardTableEngine {
     };
     const pendingLabels: [ButtonId, { text: string; redraw: (t: string) => void }][] = [];
     const row = (list: [ButtonId, string][], z: number) => list.map(([id, l], i) => make(id, l, (i - (list.length - 1) / 2) * 0.066, z));
-    const all = [...row(MAIN, -0.243), ...row(MORE, -0.208), make("book-prev", "‹ Página", 0, 0), make("book-next", "Página ›", 0, 0)];
+    const all = [...row([["attack0", ""], ["attack1", ""], ["attack2", ""]], -0.278), ...row(MAIN, -0.243), ...row(MORE, -0.208), make("book-prev", "‹ Página", 0, 0), make("book-next", "Página ›", 0, 0)];
     queueMicrotask(() => { for (const [id, l] of pendingLabels) this.labels.set(id, l); this.refreshPlates(); });
     return all;
   }
@@ -211,15 +233,88 @@ export class MatchEngine extends CardTableEngine {
   /* ================================================================== table state */
 
   setView(v: TableView) {
-    const turned = this.view3 && this.view3.you !== v.you;
+    const old = this.view3, turned = old && old.you !== v.you;
+    // a page that just opened starts from the table as it is, without replaying the past
+    const news = old && !turned ? v.fx.filter((f) => f.n > this.fxSeen) : [];
+    this.fxSeen = v.fx.at(-1)?.n ?? 0;
     this.view3 = v;
-    if (turned) { for (const p of this.pieces.values()) this.drop3(p); this.pieces.clear(); this.select(null); }
+    if (turned) {
+      this.script = []; this.hold = 0; this.reborn.clear();
+      for (const g of this.ghosts) this.bury(g);
+      this.ghosts = [];
+      for (const x of this.shouts) { this.stage.remove(x.sprite); x.dispose(); }
+      for (const c of this.clouds) { this.stage.remove(c.points); c.dispose(); }
+      this.shouts = []; this.clouds = [];
+      for (const [k, b] of this.bars) { this.dropBar(b); this.bars.delete(k); }
+ for (const p of this.pieces.values()) this.drop3(p); this.pieces.clear(); this.select(null); }
+    this.play(news);
     v.sides.forEach((s, i) => { if (s && !(i === v.you && this.ownSleeve)) void this.setSkin(i as Seat, { id: s.sleeve.id as SleeveId, holo: s.sleeve.holo }, null); });
     this.avatar.group.visible = Boolean(v.sides[1 - v.you]);
     if (this.browsing !== null && !v.sides[this.browsing]?.discard.length) this.browsing = null;
     this.relayout();
     if (this.selected && !this.exists(this.selected)) this.select(null);
   }
+  /** Puts the news in order: the blow, the number, the bar going down, and only then the card falling apart. */
+  private play(news: Fx[]) {
+    let t = Math.max(this.time, this.hold);
+    const start = t, at = (when: number, run: () => void) => this.script.push({ at: when, run });
+    // a card being destroyed also exists in the discard pile already: the one still on the table comes first
+    const seen = (c: number) => this.ghosts.find((g) => g.piece.key === `c${c}`)?.piece ?? this.pieces.get(`c${c}`);
+    const where = (c: number) => seen(c)?.mesh.position.clone() ?? null;
+    const shout = (p: THREE.Vector3 | null, text: string, o: ConstructorParameters<typeof Shout>[2]) => {
+      if (!p) return;
+      const s = new Shout(p, text, { ...o, calm: this.calm }); this.stage.add(s.sprite); this.shouts.push(s);
+    };
+    const toward = (seat: Seat) => (seat === this.view3!.you ? -1 : 1);
+    for (const f of news) {
+      if (f.k === "attack") {
+        const p = this.pieces.get(`c${f.c}`);
+        at(t, () => { shout(where(f.c), f.name, { color: "#ffffff", size: 0.9, life: 1.1 }); if (p && !this.calm) p.act = { kind: "lunge", at: this.time, dir: new THREE.Vector3(0, 0, toward(f.seat)) }; });
+        t += 0.42;
+      } else if (f.k === "coin") {
+        at(t, () => shout(new THREE.Vector3(0, 0.03, MID), f.heads ? "CARA" : "COROA", { color: f.heads ? "#ffd76a" : "#c9d3da", size: 0.95, life: 1.1 })); t += 0.75;
+      } else if (f.k === "miss") { at(t, () => shout(where(f.c), "Falhou", { color: "#c9d3da", size: 0.9 })); t += 0.5; }
+      else if (f.k === "hit") {
+        const bar = this.barOf(f.c), when = t;
+        if (bar) bar.wait = Math.min(bar.wait > this.time ? bar.wait : Infinity, when);
+        at(when, () => {
+          const p = where(f.c), piece = seen(f.c);
+          shout(p, `−${f.by}`, { color: "#ff5a3c", small: f.note, size: 0.9 + Math.min(f.by, 300) / 500 });
+          if (p && !this.calm) this.cloud(sparks(p, TYPE_COLOR[f.type ?? ""] ?? 0xff8a4a, Math.min(f.by / 200, 1)));
+          if (piece && !this.calm) piece.act = { kind: "shake", at: this.time, dir: new THREE.Vector3(Math.min(0.004 + f.by / 30000, 0.012), 0, 0) };
+          for (const h of this.hands) if (h.active) this.pulse(h, 0.5, 60);
+        });
+        t += 0.3;
+      } else if (f.k === "heal") { const bar = this.barOf(f.c), when = t; if (bar) bar.wait = when; at(when, () => shout(where(f.c), `+${f.by}`, { color: "#7be08a" })); t += 0.3; }
+      else if (f.k === "mark") { at(t, () => shout(where(f.c), f.mark, { color: "#d9a6ff", size: 0.8 })); t += 0.3; }
+      else if (f.k === "ko") {
+        const when = t + 0.55, bar = this.barOf(f.c);
+        for (const c of f.cards) {
+          const piece = this.pieces.get(`c${c}`);
+          if (!piece) continue;
+          this.pieces.delete(piece.key); this.reborn.add(c);
+          if (this.hoverCard === piece) this.hoverCard = null;
+          for (const h of this.hands) { if (h.held === piece) h.held = null; if (h.hoverCard === piece) h.hoverCard = null; }
+          if (this.dragged === piece) this.dragged = null;
+          const top = c === f.c;
+          if (top && bar) { bar.damage = bar.max; for (const [k, b] of this.bars) if (b === bar) this.bars.delete(k); }
+          this.ghosts.push({ piece, at: when + (top ? 0 : 0.12), bar: top ? bar : null, tint: 0xff8a3c, lit: false });
+        }
+        t = when + (this.calm ? 0.5 : DISSOLVE * 0.8);
+      } else if (f.k === "prize") {
+        const mine = f.seat === this.view3!.you, [x, z] = prizeSpot(2);
+        at(t, () => shout(new THREE.Vector3(mine ? x + 0.03 : -x - 0.03, 0.02, mine ? z : 2 * MID - z), `+${f.count} prêmio${f.count > 1 ? "s" : ""}`, { color: "#ffd76a", size: 0.95 })); t += 0.25;
+      }
+    }
+    if (t > start) this.hold = t;
+  }
+  /** The scene is still telling what happened. */
+  get busy() { return this.time < this.hold || this.script.length > 0 || this.ghosts.length > 0 || this.shouts.length > 0; }
+  private barOf(c: number) { for (const b of this.bars.values()) if (b.top === c) return b; return this.ghosts.find((g) => g.bar?.top === c)?.bar ?? null; }
+  private cloud(c: Cloud) { this.stage.add(c.points); this.clouds.push(c); }
+  private dropBar(b: Bar) { this.stage.remove(b.mesh); b.mesh.geometry.dispose(); const m = b.mesh.material as THREE.MeshBasicMaterial; m.map?.dispose(); m.dispose(); }
+  private bury(g: { piece: Piece; bar: Bar | null }) { this.stage.remove(g.piece.mesh); g.piece.mesh.material.dispose(); if (g.bar) this.dropBar(g.bar); }
+
   /** Own sleeve, which may be a personal picture that never leaves this device. */
   private ownSleeve = false;
   setOwnSleeve(choice: SleeveChoice, custom: string | null) {
@@ -306,6 +401,7 @@ export class MatchEngine extends CardTableEngine {
     for (const w of wants) {
       let p = this.pieces.get(w.key);
       if (!p) { p = this.spawn(w); this.pieces.set(w.key, p); }
+      if (this.time < this.hold && (p.home.p.distanceToSquared(w.at.p) > 1e-6 || p.since === 0 && p.wait === 0)) p.wait = this.hold;
       p.ref = w.ref; p.home = w.at; p.thick = w.thick; p.order = w.order;
       if (p.place !== "held") { p.place = "home"; }
     }
@@ -343,7 +439,12 @@ export class MatchEngine extends CardTableEngine {
     const p: Piece = {
       data: { id: d?.id ?? "", name: d?.name ?? "", image: d?.image ?? null, rarity: d?.rarity ?? null, quantity: 1 }, key: w.key, mesh, home: w.at, rest: pose(), place: "home", grip: pose(),
       since: 0, flipT: 0, flip: 0, zoomT: 1, hover: 0, fanned: false, ref: w.ref, seat: w.seat, cardId: d?.id ?? null, thick: w.thick, order: w.order,
+      wait: 0, appear: null, act: null,
     };
+    if (c !== null && this.reborn.delete(c)) { // it is already where it belongs, only not visible yet
+      p.appear = this.hold; mat.uniforms.uGone.value = 1;
+      mesh.position.copy(w.at.p); mesh.quaternion.copy(w.at.q);
+    }
     if (d) {
       const ready = this.fronts.get(d.id);
       if (ready) { mat.uniforms.uFront.value = ready; mat.uniforms.uReady.value = 1; }
@@ -389,6 +490,22 @@ export class MatchEngine extends CardTableEngine {
     return near("stadium", 0.055, 0.045) ? "stadium" : "table";
   }
 
+  /** Own Active dropped on the other side of the mat attacks, when there is no doubt about which attack. */
+  private strike(p: Piece, at: THREE.Vector3) {
+    const v = this.view3!, r = p.ref;
+    if (r.kind !== "slot" || r.slot !== "active" || v.cards[r.c]?.cat !== "P" || at.z > MID - 0.005 || at.z < MID - MAT_D - 0.02 || Math.abs(at.x) > MAT_W / 2) return false;
+    const can = v.attacks.filter((a) => !a.why);
+    if (can.length === 1 && !can[0].asks) this.match.onAct({ t: "attack", i: can[0].i, at: this.foeSlot(at) });
+    else this.select(r);
+    return true;
+  }
+  private foeSlot(at: THREE.Vector3): SlotId {
+    const foe = this.view3!.sides[1 - this.view3!.you]!;
+    let best: SlotId = "active", d = Infinity;
+    for (const k of SLOTS) if (foe.slots[k].cards.length) { const n = Math.hypot(at.x + SPOT[k][0], at.z - (2 * MID - SPOT[k][1])); if (n < d) { d = n; best = k; } }
+    return best;
+  }
+
   private dropOn(p: Piece, zone: Zone | "hand" | null) {
     const v = this.view3!, r = p.ref;
     if (!zone || !("c" in r)) return;
@@ -428,6 +545,7 @@ export class MatchEngine extends CardTableEngine {
     this.dragged = null;
     if (!p || !moved) return;
     this.dragTo(this.dragAt);
+    if (!this.overHand && this.strike(p, this.dragAt.p)) return;
     this.dropOn(p, this.overHand ? "hand" : this.zoneAt(this.dragAt.p) ?? "table");
   }
   protected tapped() {
@@ -455,13 +573,19 @@ export class MatchEngine extends CardTableEngine {
     this.pulse(h, 0.2, 14);
     if (!this.canTake(p)) return;
     const at = p.mesh.position, zone = at.y < 0.17 ? this.zoneAt(at) : null;
+    if (at.y < 0.2 && this.strike(p, at)) return;
     if (zone) this.dropOn(p, zone);
     else if (p.ref.kind === "wall" || at.z > -0.345) this.dropOn(p, "hand");
   }
   protected pushButton(b: DeskButton, h: Hand) {
     const v = this.view3, act = (a: Action) => this.match.onAct(a);
     const slot = this.selected?.kind === "slot" ? this.selected : null;
+    const hit = (n: number) => () => {
+      const a = v?.attacks[n];
+      if (a) act({ t: "attack", i: a.i, ...(slot && v && slot.seat !== v.you ? { at: slot.slot } : {}) });
+    };
     const todo: Partial<Record<ButtonId, () => void>> = {
+      attack0: hit(0), attack1: hit(1), attack2: hit(2),
       draw: () => act({ t: "draw" }), coin: () => act({ t: "coin" }), shuffle: () => act({ t: "shuffle" }),
       go: () => act({ t: v?.phase === "over" ? "again" : v?.phase === "setup" ? "ready" : "pass" }),
       search: () => { if (this.browsing !== null) { this.browsing = null; this.relayout(); } else act(v?.phase === "setup" ? { t: "mulligan" } : { t: "search", on: !v?.sides[v.you]!.searching }); },
@@ -520,44 +644,17 @@ export class MatchEngine extends CardTableEngine {
     label("go", v.phase === "over" ? "Jogar de novo" : v.phase === "setup" ? (me.ready ? "Aguardando" : "Estou pronto") : "Passar turno");
     label("search", this.browsing !== null ? "Fechar pilha" : v.phase === "setup" ? "Trocar mão" : me.searching ? "Fechar busca" : "Procurar");
 
-    // damage and conditions, one tag per Pokémon
-    const used = new Set<string>();
-    v.sides.forEach((s, k) => {
-      if (!s) return;
-      for (const slot of SLOTS) {
-        const x = s.slots[slot], key = `${k}-${slot}`;
-        if (!x.cards.length || (!x.damage && !x.marks.length)) continue;
-        used.add(key);
-        let tag = this.counters.get(key);
-        if (!tag) {
-          const plate = createPlate(0.062, 0.02, () => undefined, this.anisotropy);
-          tag = { ...plate, text: "" };
-          plate.mesh.rotation.x = -0.95;
-          const [px, pz] = SPOT[slot], mine = k === v.you;
-          plate.mesh.position.set(mine ? px : -px, 0.022, (mine ? pz : 2 * MID - pz) + 0.026);
-          this.stage.add(plate.mesh); this.counters.set(key, tag);
-        }
-        const text = `${x.damage || ""}|${x.marks.map((m) => m.slice(0, 3).toUpperCase()).join(" ")}`;
-        if (tag.text !== text) {
-          tag.text = text;
-          const [dmg, marks] = text.split("|");
-          tag.redraw((c, W, H) => {
-            c.fillStyle = dmg ? "#c8261b" : "#5b2a86"; c.beginPath(); c.roundRect(2, 2, W - 4, H - 4, 50); c.fill();
-            if (dmg && marks) { c.fillStyle = "#5b2a86"; c.beginPath(); c.roundRect(W * 0.46, 2, W * 0.54 - 2, H - 4, 50); c.fill(); }
-            c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "700 84px system-ui, sans-serif";
-            if (dmg) c.fillText(dmg, marks ? W * 0.23 : W / 2, H / 2 + 4, W * 0.42);
-            c.font = "700 58px system-ui, sans-serif";
-            if (marks) c.fillText(marks, dmg ? W * 0.73 : W / 2, H / 2 + 3, dmg ? W * 0.46 : W - 30);
-          });
-        }
-      }
+    [0, 1, 2].forEach((i) => {
+      const a = v.attacks[i];
+      if (a) label(`attack${i}` as ButtonId, `${a.name}\n${a.why && v.turn === v.you ? (a.why.startsWith("Falta energia") ? "falta energia" : "indisponível") : a.damage ? `${a.damage}${a.mod}` : "efeito"}`);
     });
-    for (const [k, t] of this.counters) if (!used.has(k)) { this.stage.remove(t.mesh); t.mesh.geometry.dispose(); const m = t.mesh.material as THREE.MeshBasicMaterial; m.map?.dispose(); m.dispose(); this.counters.delete(k); }
+    this.refreshBars(v);
 
     // status board (headset): whose turn, prizes and the last things that happened
     const head = v.phase === "waiting" ? "Esperando o adversário" : v.phase === "over" ? `${v.sides[v.winner!]!.name} venceu` : v.phase === "setup" ? "Preparação" : v.turn === v.you ? "Seu turno" : `Turno de ${them?.name}`;
     const left = (s: typeof me | null) => (s?.prizes.length ? s.prizes.filter(Boolean).length : 6);
     const lines = v.log.slice(-5).map((l) => `${l.by === null ? "" : `${v.sides[l.by]!.name} `}${l.text}`);
+    if (v.todo && v.turn === v.you) lines.push(`Falta resolver: ${v.todo}`);
     const text = JSON.stringify([head, left(me), left(them), lines, this.away, v.turnNo]);
     if (this.board.text !== text) {
       this.board.text = text;
@@ -565,7 +662,7 @@ export class MatchEngine extends CardTableEngine {
         c.fillStyle = "rgba(20,15,12,.92)"; c.beginPath(); c.roundRect(0, 0, W, H, 50); c.fill();
         c.textAlign = "left"; c.textBaseline = "alphabetic"; c.fillStyle = "#f3f1ee"; c.font = "96px Georgia, serif"; c.fillText(head, 70, 140, W - 140);
         c.fillStyle = "#d9b56a"; c.font = "48px system-ui, sans-serif";
-        c.fillText(`Prêmios: você ${left(me)}${them ? `, ${them.name} ${left(them)}` : ""}${this.away && !v.solo ? " · adversário ausente" : ""}`, 70, 220, W - 140);
+        c.fillText(`Placar: você ${6 - left(me)}${them ? ` × ${6 - left(them)} ${them.name}` : ""}${this.away && !v.solo ? " · adversário ausente" : ""}`, 70, 220, W - 140);
         c.fillStyle = "rgba(243,241,238,.82)"; c.font = "46px system-ui, sans-serif";
         let y = 320;
         for (const l of lines.reverse()) {
@@ -576,6 +673,89 @@ export class MatchEngine extends CardTableEngine {
         }
       });
     }
+  }
+
+  private refreshBars(v: TableView) {
+    const used = new Set<number>();
+    v.sides.forEach((s) => {
+      if (!s) return;
+      for (const slot of SLOTS) {
+        const x = s.slots[slot], mons = x.cards.filter((c) => v.cards[c].cat === "P"), top = mons.at(-1) ?? x.cards[0];
+        if (top === undefined) continue;
+        const hp = v.cards[top].hp;
+        if (!hp) continue;
+        const id = mons[0] ?? top, max = hp + x.cards.reduce((n, c) => n + (v.cards[c].hpPlus ?? 0), 0);
+        used.add(id);
+        let b = this.bars.get(id);
+        if (!b) {
+          const plate = createPlate(0.064, 0.021, () => undefined, this.anisotropy);
+          plate.mesh.rotation.x = -0.95; plate.mesh.renderOrder = 4;
+          b = { ...plate, text: "", top, damage: x.damage, shown: x.damage, max, marks: x.marks, wait: 0 };
+          this.stage.add(plate.mesh); this.bars.set(id, b);
+        }
+        b.top = top; b.damage = x.damage; b.max = max; b.marks = x.marks;
+      }
+    });
+    for (const [k, b] of this.bars) if (!used.has(k)) { this.dropBar(b); this.bars.delete(k); }
+  }
+  private tickBar(b: Bar, piece: Piece | undefined, dt: number) {
+    b.mesh.visible = Boolean(piece) && this.time >= (piece?.appear ?? 0);
+    if (!piece) return;
+    b.mesh.position.copy(piece.mesh.position); b.mesh.position.y += 0.019; b.mesh.position.z += 0.031;
+    if (this.time >= b.wait) { const d = b.damage - b.shown; b.shown = Math.abs(d) < 0.6 ? b.damage : b.shown + d * damp(7, dt); }
+    const left = Math.max(0, Math.round((b.max - b.shown) / 2) * 2), marks = b.marks.map((m) => m.slice(0, 3).toUpperCase()).join(" "), text = `${left}|${b.max}|${marks}`;
+    if (text === b.text) return;
+    b.text = text;
+    b.redraw((c, W, H) => {
+      const k = left / b.max, color = k > 0.5 ? "#5fd36a" : k > 0.25 ? "#ffc53d" : "#ff4b33";
+      c.fillStyle = "rgba(14,10,8,.9)"; c.beginPath(); c.roundRect(0, 0, W, H, 26); c.fill();
+      c.textBaseline = "middle"; c.textAlign = "left"; c.fillStyle = "#fff"; c.font = "800 68px system-ui, sans-serif"; c.fillText(String(left), 18, 42);
+      const w = c.measureText(String(left)).width;
+      c.fillStyle = "rgba(255,255,255,.6)"; c.font = "600 40px system-ui, sans-serif"; c.fillText(marks ? "" : `/ ${b.max}`, 28 + w, 48);
+      if (marks) { c.font = "700 42px system-ui, sans-serif"; c.fillStyle = "#6d35a3"; c.beginPath(); c.roundRect(w + 32, 10, W - w - 46, 60, 22); c.fill(); c.fillStyle = "#fff"; c.textAlign = "center"; c.fillText(marks, w + 32 + (W - w - 46) / 2, 43, W - w - 66); }
+      c.fillStyle = "rgba(255,255,255,.16)"; c.beginPath(); c.roundRect(14, H - 42, W - 28, 28, 14); c.fill();
+      if (k > 0) { c.fillStyle = color; c.beginPath(); c.roundRect(14, H - 42, Math.max(28, (W - 28) * k), 28, 14); c.fill(); }
+    });
+  }
+
+  /** Numbers, sparks, cards falling apart. */
+  private tickFx(dt: number) {
+    if (this.script.length) {
+      const now = this.script.filter((x) => x.at <= this.time);
+      if (now.length) { this.script = this.script.filter((x) => x.at > this.time); now.forEach((x) => x.run()); }
+    }
+    const height = this.renderer.getDrawingBufferSize(this.size2).y;
+    this.clouds = this.clouds.filter((c) => { if (c.tick(dt, height)) return true; this.stage.remove(c.points); c.dispose(); return false; });
+    this.shouts = this.shouts.filter((x) => { if (x.tick(dt)) return true; this.stage.remove(x.sprite); x.dispose(); return false; });
+    this.ghosts = this.ghosts.filter((g) => {
+      const { piece: p } = g, u = p.mesh.material.uniforms, t = (this.time - g.at) / (this.calm ? 0.4 : DISSOLVE);
+      this.settle(p, dt);
+      u.uTime.value = this.time; u.uHover.value = 0;
+      if (g.bar) { this.tickBar(g.bar, p, dt); g.bar.mesh.visible = t < 0.15; }
+      if (t >= 0) {
+        if (!g.lit) { g.lit = true; if (!this.calm) this.cloud(ashes({ p: p.mesh.position, q: p.mesh.quaternion }, u.uFront.value as THREE.Texture, g.tint)); }
+        u.uGone.value = Math.min(t, 1);
+      }
+      if (t < 1) return true;
+      this.bury(g); return false;
+    });
+  }
+  private size2 = new THREE.Vector2();
+  /** Brings a card that is about to vanish to its place, with the shake of the last hit. */
+  private settle(p: Piece, dt: number) {
+    this.v2.copy(p.home.p); this.nudge(p, this.v2);
+    p.mesh.position.lerp(this.v2, damp(p.act ? 30 : 9, dt)); p.mesh.quaternion.slerp(p.home.q, damp(9, dt)); p.mesh.scale.set(1, 1, 1);
+  }
+  private nudge(p: Piece, out: THREE.Vector3) {
+    if (!p.act) return;
+    const t = this.time - p.act.at;
+    if (p.act.kind === "lunge") {
+      if (t > 0.6) { p.act = null; return; }
+      // a short step back, then the blow
+      const k = t < 0.2 ? -0.22 * Math.sin((t / 0.2) * Math.PI) : Math.sin(((t - 0.2) / 0.4) * Math.PI);
+      out.addScaledVector(p.act.dir, k * 0.085); out.y += Math.max(0, k) * 0.03 + 0.004;
+    } else if (t > 0.45) p.act = null;
+    else out.addScaledVector(p.act.dir, Math.sin(t * 70) * (1 - t / 0.45));
   }
 
   /* ================================================================== frame */
@@ -613,6 +793,7 @@ export class MatchEngine extends CardTableEngine {
     if (!v) return;
     const hand = v.sides[v.you]!.hand ?? [], xr = Boolean(this.mode);
     this.avatar.tick(dt, this.time);
+    this.tickFx(dt);
     if (this.dragged && this.drag?.moved) this.dragTo(this.dragAt);
     let target: Zone | null = null;
 
@@ -651,16 +832,20 @@ export class MatchEngine extends CardTableEngine {
       } else {
         T.p.copy(p.home.p); T.q.copy(p.home.q);
         T.p.y += p.hover * (own ? 0.02 : 0.004);
+        if (p.act) { this.nudge(p, T.p); rate = 34; }
       }
       // the stack under a carried Pokémon stays on the table until the move is confirmed
-      const k = rigid || (this.calm && !holder) ? 1 : damp(rate, dt);
+      const still = this.time < p.wait && !holder && p !== this.dragged && !p.act;
+      const k = still ? 0 : rigid || (this.calm && !holder) ? 1 : damp(rate, dt);
+      if (p.appear !== null) { const a = (this.time - p.appear) / 0.6; u.uGone.value = THREE.MathUtils.clamp(1 - a, 0, 1); if (a >= 1) p.appear = null; }
       p.mesh.position.lerp(T.p, k); p.mesh.quaternion.slerp(T.q, k);
       const s = p.mesh.scale.x + (zoom - p.mesh.scale.x) * damp(10, dt);
       p.mesh.scale.set(s, s, p.thick * s);
       u.uHover.value = Math.max(p.hover, picked ? 1 : 0); u.uTime.value = this.time;
-      this.shadows.set(i, p.mesh.position, p.mesh.quaternion, !own && r.kind !== "wall" && p.mesh.position.y < 0.15 && (xr || p !== this.dragged || true));
+      this.shadows.set(i, p.mesh.position, p.mesh.quaternion, !own && r.kind !== "wall" && (u.uGone.value as number) < 0.5 && p.mesh.position.y < 0.15 && (xr || p !== this.dragged || true));
     });
     this.shadows.commit(this.cards.length);
+    for (const b of this.bars.values()) this.tickBar(b, this.pieces.get(`c${b.top}`), dt);
 
     const spot = target && target !== "table" && target !== "hand" ? SPOT[target as keyof typeof SPOT] : null;
     this.glow.visible = Boolean(spot);
@@ -671,7 +856,7 @@ export class MatchEngine extends CardTableEngine {
     this.book.group.visible = xr && this.book.open;
     for (const b of this.buttons) {
       const isBook = b.id === "book-prev" || b.id === "book-next";
-      b.mesh.visible = xr && (!isBook || this.book.open);
+      b.mesh.visible = xr && (!isBook || this.book.open) && (!b.id.startsWith("attack") || (v.turn === v.you && Boolean(v.attacks[Number(b.id.slice(-1))])));
       if (!b.mesh.visible) continue;
       const hov = this.hands.some((h) => h.hoverButton === b || h.poked === b);
       b.hover += ((hov ? 1 : 0) - b.hover) * damp(16, dt);
@@ -684,6 +869,7 @@ export class MatchEngine extends CardTableEngine {
 
   dispose() {
     for (const s of this.skins) s?.texture.dispose();
+    for (const x of this.shouts) x.dispose();
     super.dispose();
   }
 }
