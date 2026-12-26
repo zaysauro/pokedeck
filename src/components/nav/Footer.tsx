@@ -20,6 +20,7 @@ export function Footer() {
           <span className="eyebrow mb-2">Navegar</span>
           <Link href="/pokedex" className="hover:text-white">Pokédex</Link>
           <Link href="/cards" className="hover:text-white">Cartas TCG</Link>
+          <Link href="/mesa" prefetch={false} className="hover:text-white">Mesa de jogo</Link>
           <Link href="/vr" prefetch={false} className="hover:text-white">Cartas em VR</Link>
           <Link href="/teams" className="hover:text-white">My Decks</Link>
           <Link href="/favorites" className="hover:text-white">Favoritos</Link>
