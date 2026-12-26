@@ -1,10 +1,11 @@
 import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { getCardsByIds } from "@/services/tcgdex";
-import { act, MoveError, newTable, sit, viewFor, type Action, type CardDef, type Entrant, type Seat, type State, type TableSleeve, type TableView } from "@/lib/mesa/game";
+import { act, isRanked, MoveError, newTable, sit, viewFor, type Action, type CardDef, type Entrant, type Seat, type State, type TableSleeve, type TableView } from "@/lib/mesa/game";
 import { battleInfo } from "@/lib/mesa/battle";
 import { TRAINING_DECKS } from "@/lib/mesa/training";
 import { AppError, tx, type Db } from "./db";
+import { recordResult, winsOf } from "./ranking";
 import { loadVrDeck } from "./vr";
 
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // nothing that reads like something else
@@ -42,7 +43,7 @@ async function entrant(viewer: string | null, r: SeatRequest): Promise<Entrant> 
   }
   if (!out.some((x) => x.def.cat === "P" && x.def.kind === "Básico")) throw new AppError("INVALID_INPUT", "Este deck não tem nenhum Pokémon Básico, então não dá para começar uma partida com ele.");
   if (60 - left < 14) throw new AppError("INVALID_INPUT", "Este deck tem poucas cartas. São precisas pelo menos 14 para dar a mão e os prêmios.");
-  return { name: r.name, deckTitle: title, sleeve: r.sleeve, list: out };
+  return { name: r.name, deckTitle: title, sleeve: r.sleeve, user: viewer, list: out };
 }
 
 export async function createTable(viewer: string | null, r: SeatRequest, soloSource: string | null) {
@@ -85,7 +86,7 @@ export interface SyncResult { rev: number; view: TableView | null; presence: unk
 
 export async function syncTable(code: string, token: string, rev: number, presence: unknown, actions: Action[]): Promise<SyncResult> {
   const h = hash(token);
-  return tx(null, async (db) => {
+  const out = await tx(null, async (db) => {
     let error: string | undefined;
     if (actions.length) {
       const t = await lock(db, code);
@@ -103,6 +104,15 @@ export async function syncTable(code: string, token: string, rev: number, presen
     const r = await db.query("select * from app.mesa_poll($1, $2, $3, $4)", [code, h, rev, presence ? JSON.stringify(presence) : null]);
     if (!r.rowCount) throw new AppError("NOT_FOUND", "Esta mesa não existe mais, ou este aparelho não está sentado nela.");
     const p = r.rows[0];
-    return { rev: p.rev, view: p.state ? viewFor(p.state, p.seat) : null, presence: p.other_presence, away: p.other_seconds, error };
+    return { rev: p.rev, state: p.state as State | null, seat: p.seat as Seat, presence: p.other_presence as unknown, away: p.other_seconds as number | null, error };
   });
+  const { state, seat, ...rest } = out;
+  if (!state) return { ...rest, view: null };
+  const view = viewFor(state, seat);
+  // apart from the move itself: a problem with the ranking must never stop a match
+  if (!state.solo) try {
+    if (state.phase === "over" && isRanked(state)) await recordResult(code);
+    view.records = await winsOf(state.users ?? [null, null]);
+  } catch (e) { console.error("[mesa] ranking", e); }
+  return { ...rest, view };
 }

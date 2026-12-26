@@ -5,6 +5,7 @@ import { cache } from "react";
 import { CalendarDays, Lock, MapPin } from "lucide-react";
 import { getViewer } from "@/server/auth";
 import { getProfileShowcase, getPublicProfile, listUserDecks } from "@/server/community";
+import { winsOf } from "@/server/ranking";
 import { spriteUrl } from "@/lib/sprites";
 import { Avatar, displayName } from "@/components/social/Avatar";
 import { ProfileActions } from "@/components/social/ProfileActions";
@@ -46,9 +47,10 @@ export default async function TrainerPage({ params, searchParams }: Params) {
   const { viewer, profile: p, following, liked, blocked, i_blocked } = r;
   const me = viewer?.id === p.user_id;
   const tab = rawTab === "colecao" || rawTab === "trocas" ? rawTab : "decks";
-  const [decks, showcase] = await Promise.all([
+  const [decks, showcase, [wins]] = await Promise.all([
     listUserDecks(viewer?.id ?? null, p.user_id).catch(() => []),
     getProfileShowcase(viewer?.id ?? null, p.user_id).catch(() => ({ collection: [], offers: [], wants: [] })),
+    winsOf([p.user_id]).catch(() => [0]),
   ]);
   const favorites = showcase.collection.filter((c) => c.favorite).slice(0, 6);
 
@@ -70,8 +72,8 @@ export default async function TrainerPage({ params, searchParams }: Params) {
           <ProfileActions userId={p.user_id} username={p.username} me={me} signedIn={Boolean(viewer)} following={following} liked={liked} collectionPublic={p.collection_public} blocked={blocked} iBlocked={i_blocked} collectionLikes={p.collection_likes} />
         </header>
 
-        <dl className="mt-10 grid grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 sm:grid-cols-5">
-          {[["Seguidores", p.followers], ["Seguindo", p.following], ["Cartas", p.cards], ["Decks", p.decks], ["Curtidas na coleção", p.collection_likes]].map(([k, v]) => (
+        <dl className="mt-10 grid grid-cols-3 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/10 lg:grid-cols-6">
+          {[["Seguidores", p.followers], ["Seguindo", p.following], ["Cartas", p.cards], ["Decks", p.decks], ["Curtidas na coleção", p.collection_likes], ["Vitórias na mesa", wins]].map(([k, v]) => (
             <div key={k as string} className="bg-ink px-4 py-4">
               <dt className="eyebrow">{k}</dt>
               <dd className="mt-1 font-mono text-2xl text-white">{Number(v).toLocaleString("pt-BR")}</dd>
