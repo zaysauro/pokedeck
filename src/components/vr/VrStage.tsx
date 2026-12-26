@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, FlipHorizontal2, Glasses, Link2, Loader2, ScanEye, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, FlipHorizontal2, Glasses, Layers, Link2, Loader2, ScanEye, X } from "lucide-react";
 import type { VrDeck, VrSource } from "@/lib/vr/types";
 import { copyText } from "@/lib/download";
 import { toast } from "@/components/ui/Toast";
+import { loadSleeves, NO_SLEEVE, saveSleeves, SLEEVES, type SavedSleeves, type SleeveChoice } from "@/lib/vr/sleeves";
+import { SleevePicker } from "./SleevePicker";
 import type { CardTableEngine, XrMode } from "./engine/engine";
 
 const pill = "flex h-11 items-center justify-center gap-2 rounded-full px-4 text-sm transition";
@@ -22,6 +24,29 @@ export function VrStage({ initial, sources }: { initial: VrDeck; sources: VrSour
   const [session, setSession] = useState<XrMode | null>(null);
   const [index, setIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const [sleeves, setSleeves] = useState<SavedSleeves>({ byDeck: {}, custom: null });
+  const [picking, setPicking] = useState(false);
+  const choice = sleeves.byDeck[deck.source] ?? NO_SLEEVE;
+
+  useEffect(() => { void loadSleeves().then(setSleeves); }, []);
+  useEffect(() => {
+    if (ready !== "ok") return;
+    engine.current?.setSleeve(choice, sleeves.custom).catch((e) => console.error("[vr] sleeve", e));
+  }, [ready, choice, sleeves.custom]);
+
+  const storeSleeves = useCallback((next: SavedSleeves) => { setSleeves(next); void saveSleeves(next); }, []);
+  const choose = (c: SleeveChoice, custom = sleeves.custom) => {
+    storeSleeves({ custom, byDeck: { ...sleeves.byDeck, [deck.source]: c } });
+    // show the back, so the change is visible
+    if (c.id !== "none") engine.current?.showBack();
+  };
+  const nextSleeve = () => {
+    const ids = SLEEVES.filter((s) => s.id !== "custom" || sleeves.custom).map((s) => s.id);
+    choose({ ...choice, id: ids[(ids.indexOf(choice.id) + 1) % ids.length] });
+  };
+  const sleeveRef = useRef(nextSleeve);
+  useEffect(() => { sleeveRef.current = nextSleeve; });
 
   const load = useCallback(async (source: string) => {
     setBusy(true);
@@ -53,7 +78,7 @@ export function VrStage({ initial, sources }: { initial: VrDeck; sources: VrSour
     const el = host.current!;
     import("./engine/engine").then(async ({ CardTableEngine }) => {
       if (!live) return;
-      const e = new CardTableEngine(el, { onInspect: setIndex, onSession: setSession, onNextDeck: () => nextRef.current() });
+      const e = new CardTableEngine(el, { onInspect: setIndex, onSession: setSession, onNextDeck: () => nextRef.current(), onNextSleeve: () => sleeveRef.current() });
       engine.current = e;
       if (process.env.NODE_ENV !== "production") (window as unknown as { __vr?: CardTableEngine }).__vr = e;
       e.setDeck(deckRef.current);
@@ -101,18 +126,20 @@ export function VrStage({ initial, sources }: { initial: VrDeck; sources: VrSour
     <section aria-label={`Mesa 3D: ${deck.title}`} className="relative h-[88svh] min-h-[560px] overflow-hidden bg-[#0a0908] lg:h-[100svh]">
       <div ref={host} className="absolute inset-0" />
 
-      <div className="pointer-events-none absolute inset-x-0 top-20 mx-auto flex max-w-[1440px] flex-wrap items-start justify-between gap-3 px-4 md:top-24 md:px-6">
+      <div className="pointer-events-none absolute inset-x-0 top-20 z-10 mx-auto flex max-w-[1440px] flex-wrap items-start justify-between gap-3 px-4 md:top-24 md:px-6">
         <div className={`transition-opacity duration-300 ${card ? "opacity-0 md:opacity-100" : ""}`}>
           <h1 className="display text-4xl text-white md:text-6xl">{deck.title}</h1>
           <p className="mt-2 text-xs text-white/60">{deck.subtitle}</p>
         </div>
+        <div className="flex flex-col items-start gap-2 md:items-end">
+        <div className="flex gap-2">
         <label className={`pointer-events-auto transition-opacity ${card ? "invisible opacity-0" : ""}`}>
           <span className="sr-only">Escolher deck</span>
           <select
             value={listed ? deck.source : ""}
             disabled={busy}
             onChange={(e) => void load(e.target.value)}
-            className="h-11 max-w-[60vw] rounded-full border border-white/15 bg-ink/70 px-4 text-sm text-white outline-none backdrop-blur-xl focus-visible:border-[var(--accent)] disabled:opacity-60 [&_*]:bg-ink-2"
+            className="h-11 max-w-[52vw] rounded-full border border-white/15 bg-ink/70 px-4 text-sm text-white outline-none backdrop-blur-xl focus-visible:border-[var(--accent)] disabled:opacity-60 [&_*]:bg-ink-2"
           >
             {!listed && <option value="">{deck.title}</option>}
             {groups.map((g) => (
@@ -122,6 +149,13 @@ export function VrStage({ initial, sources }: { initial: VrDeck; sources: VrSour
             ))}
           </select>
         </label>
+        <button type="button" aria-expanded={picking} disabled={ready !== "ok"} onClick={() => setPicking((v) => !v)} className={`${ghost} pointer-events-auto disabled:opacity-60`}><Layers size={15} /> Sleeve</button>
+        </div>
+        {picking && !session && (
+          <SleevePicker deckTitle={deck.title} choice={choice} custom={sleeves.custom} onChoose={choose} onClose={() => setPicking(false)}
+            onImage={(img) => choose({ ...choice, id: "custom" }, img)} />
+        )}
+        </div>
       </div>
 
       {ready !== "ok" && (
@@ -134,7 +168,7 @@ export function VrStage({ initial, sources }: { initial: VrDeck; sources: VrSour
 
       <p className="sr-only" aria-live="polite">{card ? `Carta na mão: ${card.name}` : ""}</p>
 
-      <div className="absolute inset-x-0 bottom-24 flex flex-col items-center gap-3 px-4 lg:bottom-8">
+      <div className={`absolute inset-x-0 bottom-24 flex-col items-center gap-3 px-4 lg:bottom-8 ${picking && !session ? "hidden md:flex" : "flex"}`}>
         {session ? (
           <button type="button" onClick={() => engine.current?.exit()} className={ghost}><X size={15} /> Sair do modo {session === "immersive-ar" ? "AR" : "VR"}</button>
         ) : card ? (

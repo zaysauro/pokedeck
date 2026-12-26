@@ -47,7 +47,8 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform sampler2D uFront; uniform sampler2D uBack;
-uniform float uReady, uFoil, uHover, uDim, uTime;
+uniform float uReady, uFoil, uHover, uDim, uTime, uSleeve, uBackFoil;
+uniform vec3 uFilm;
 varying vec2 vUv; varying float vFace; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec3 vView;
 vec3 rainbow(float t) { return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))); }
 void main() {
@@ -64,11 +65,17 @@ void main() {
     float streak = smoothstep(0.25, 1.0, 0.5 + 0.5 * sin((band + vUv.x * 0.4) * 9.0));
     float lum = dot(tex, vec3(0.299, 0.587, 0.114));
     col += rainbow(band) * streak * uFoil * uReady * (0.25 + 0.75 * lum);
-    gloss = 0.10 + uFoil * 0.35;
+    gloss = 0.10 + uFoil * 0.35 + uSleeve * 0.10;
+    // the coloured edge of the sleeve film shows around the front of the card
+    vec2 s = min(vUv, 1.0 - vUv) * vec2(63.0, 88.0);
+    col = mix(col, uFilm, uSleeve * (1.0 - smoothstep(0.9, 1.15, min(s.x, s.y))));
   } else if (vFace < 1.5) {
-    col = texture2D(uBack, vUv).rgb; gloss = 0.12;
+    col = texture2D(uBack, vUv).rgb; gloss = 0.12 + uSleeve * 0.08;
+    vec2 a = vec2(dot(V, normalize(vT)), dot(V, normalize(vB)));
+    float band = dot(a, vec2(1.6, 1.2)) + vUv.x * 0.6 - vUv.y * 0.4;
+    col += rainbow(band) * smoothstep(0.1, 1.0, 0.5 + 0.5 * sin(band * 8.0)) * uBackFoil * (0.3 + 0.7 * dot(col, vec3(0.299, 0.587, 0.114)));
   } else {
-    col = vec3(0.72, 0.70, 0.66);
+    col = mix(vec3(0.72, 0.70, 0.66), uFilm, uSleeve);
   }
   vec3 L = normalize(vec3(0.25, 1.0, 0.45));
   col *= 0.80 + 0.20 * max(dot(N, L), 0.0);
@@ -84,7 +91,7 @@ void main() {
 const FOIL: Record<RarityTier, number> = { 0: 0, 1: 0.12, 2: 0.24, 3: 0.36 };
 
 export type CardMaterial = THREE.ShaderMaterial & {
-  uniforms: Record<"uFront" | "uBack" | "uReady" | "uFoil" | "uHover" | "uDim" | "uTime", THREE.IUniform>;
+  uniforms: Record<"uFront" | "uBack" | "uReady" | "uFoil" | "uHover" | "uDim" | "uTime" | "uSleeve" | "uFilm" | "uBackFoil", THREE.IUniform>;
 };
 
 export function createCardMaterial(back: THREE.Texture, blank: THREE.Texture, tier: RarityTier): CardMaterial {
@@ -93,6 +100,7 @@ export function createCardMaterial(back: THREE.Texture, blank: THREE.Texture, ti
     uniforms: {
       uFront: { value: blank }, uBack: { value: back }, uReady: { value: 0 }, uFoil: { value: FOIL[tier] },
       uHover: { value: 0 }, uDim: { value: 0 }, uTime: { value: 0 },
+      uSleeve: { value: 0 }, uFilm: { value: new THREE.Color() }, uBackFoil: { value: 0 },
     },
   }) as unknown as CardMaterial;
 }

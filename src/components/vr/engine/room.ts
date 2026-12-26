@@ -127,14 +127,14 @@ export function createPlate(w: number, h: number, draw: (c: CanvasRenderingConte
   return { mesh, redraw };
 }
 
-export type ButtonId = "prev" | "next" | "fan" | "tidy" | "center" | "up" | "down" | "deck" | "exit";
+export type ButtonId = "prev" | "next" | "fan" | "tidy" | "center" | "up" | "down" | "deck" | "sleeve" | "exit";
 export interface DeskButton { id: ButtonId; mesh: THREE.Mesh; pose: Pose; hover: number; press: number }
 export const BUTTON_W = 0.06, BUTTON_H = 0.026;
 
 export function createButtons(anisotropy: number): DeskButton[] {
   const defs: [ButtonId, string][] = [
     ["down", "Mesa ↓"], ["up", "Mesa ↑"], ["prev", "‹ Voltar"], ["fan", "Leque"], ["next", "Avançar ›"],
-    ["tidy", "Arrumar"], ["center", "Centralizar"], ["deck", "Outro deck"], ["exit", "Sair"],
+    ["tidy", "Arrumar"], ["center", "Centralizar"], ["deck", "Outro deck"], ["sleeve", "Sleeve"], ["exit", "Sair"],
   ];
   return defs.map(([id, label], i) => {
     const { mesh } = createPlate(BUTTON_W, BUTTON_H, (c, W, H) => {

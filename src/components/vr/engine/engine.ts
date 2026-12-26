@@ -4,6 +4,7 @@ import { VR_MAX_CARDS, type VrCard, type VrDeck } from "@/lib/vr/types";
 import {
   CARD_H, CARD_W, CardTextures, createBackTexture, createCardGeometry, createCardMaterial, type CardMaterial,
 } from "./card";
+import { drawSleeve, sleeveOf, type SleeveChoice } from "@/lib/vr/sleeves";
 import { FAN_SIZE, deskLayout, fanOffset, onDesk, pose, type Pose } from "./layout";
 import {
   BUTTON_H, BUTTON_W, HandView, Shadows, createButtons, createControllerView, createDesk, createPlate, createRay, createRoom,
@@ -18,6 +19,8 @@ export interface EngineEvents {
   onSession(mode: XrMode | null): void;
   /** the "Outro deck" button was pressed inside the headset */
   onNextDeck(): void;
+  /** the "Sleeve" button was pressed inside the headset */
+  onNextSleeve(): void;
 }
 
 type Place = "home" | "held" | "desk" | "air";
@@ -62,6 +65,9 @@ export class CardTableEngine {
   private plate: ReturnType<typeof createPlate>;
   private geometry = createCardGeometry();
   private back: THREE.Texture;
+  /** null = bare cards, showing PokéDeck's own back */
+  private sleeve: { texture: THREE.Texture; film: THREE.Color; holo: boolean } | null = null;
+  private sleeveJob = 0;
   private blank = new THREE.DataTexture(new Uint8Array([20, 18, 16, 255]), 1, 1);
   private textures: CardTextures;
   private cards: Card[] = [];
@@ -154,6 +160,7 @@ export class CardTableEngine {
       // dealt from a face-down pile in the middle of the desk
       mesh.position.set(0, 0.003 + (list.length - i) * 0.0008, -0.5);
       mesh.quaternion.setFromEuler(new THREE.Euler(-Math.PI / 2, Math.PI, 0));
+      this.applySleeve(mesh.material);
       this.stage.add(mesh);
       const c: Card = {
         data, key: `${i}:${data.id}`, mesh, home: homes[i], rest: pose(), place: "home", grip: pose(),
@@ -179,6 +186,30 @@ export class CardTableEngine {
     this.look = { yaw: 0, pitch: 0, yawT: 0, pitchT: 0 };
   }
 
+  async setSleeve(choice: SleeveChoice, custom: string | null) {
+    const job = ++this.sleeveJob;
+    let next: typeof this.sleeve = null;
+    if (choice.id !== "none") {
+      const el = document.createElement("canvas");
+      await drawSleeve(el, choice.id, custom);
+      if (this.disposed || job !== this.sleeveJob) return; // a newer choice was made meanwhile
+      const texture = new THREE.CanvasTexture(el);
+      texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = this.anisotropy;
+      next = { texture, film: new THREE.Color(sleeveOf(choice.id).color), holo: choice.holo };
+    }
+    const old = this.sleeve;
+    this.sleeve = next;
+    for (const c of this.cards) this.applySleeve(c.mesh.material);
+    old?.texture.dispose();
+  }
+  private applySleeve(m: CardMaterial) {
+    const s = this.sleeve, u = m.uniforms;
+    u.uBack.value = s?.texture ?? this.back;
+    u.uSleeve.value = s ? 1 : 0;
+    u.uBackFoil.value = s?.holo ? 0.55 : 0;
+    if (s) (u.uFilm.value as THREE.Color).copy(s.film);
+  }
+
   private highRes(c: Card) {
     void this.textures.loadHigh(c.key, c.data.image,
       (t) => { c.mesh.material.uniforms.uFront.value = t; c.mesh.material.uniforms.uReady.value = 1; },
@@ -197,6 +228,12 @@ export class CardTableEngine {
     this.events.onInspect(c ? this.cards.indexOf(c) : null);
   }
   flipInspected() { this.view.yawT = (Math.round(this.view.yawT / Math.PI) + 1) * Math.PI; this.view.pitchT = 0; }
+  /** Browser only: turns the card in hand (or the middle one) face down, to look at its sleeve. */
+  showBack() {
+    if (this.renderer.xr.isPresenting || !this.cards.length) return;
+    if (!this.inspected) this.inspect(Math.floor((this.cards.length - 1) / 2));
+    if (Math.abs(Math.round(this.view.yawT / Math.PI)) % 2 === 0) this.flipInspected();
+  }
   step(d: number) {
     if (!this.cards.length) return;
     const i = this.inspected ? this.cards.indexOf(this.inspected) : d > 0 ? -1 : 0;
@@ -503,6 +540,7 @@ export class CardTableEngine {
       up: () => { this.stage.position.y = Math.min(this.stage.position.y + 0.03, 1.5); },
       down: () => { this.stage.position.y = Math.max(this.stage.position.y - 0.03, 0.2); },
       deck: () => this.events.onNextDeck(),
+      sleeve: () => this.events.onNextSleeve(),
       exit: () => this.exit(),
     };
     actions[b.id]();
@@ -745,6 +783,7 @@ export class CardTableEngine {
     this.renderer.setAnimationLoop(null);
     this.ro.disconnect();
     this.textures.dispose();
+    this.sleeve?.texture.dispose();
     this.back.dispose(); this.blank.dispose(); this.geometry.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
