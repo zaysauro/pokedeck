@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { getCardsByIds } from "@/services/tcgdex";
 import { act, MoveError, newTable, sit, viewFor, type Action, type CardDef, type Entrant, type Seat, type State, type TableSleeve, type TableView } from "@/lib/mesa/game";
+import { battleInfo } from "@/lib/mesa/battle";
 import { TRAINING_DECKS } from "@/lib/mesa/training";
 import { AppError, tx, type Db } from "./db";
 import { loadVrDeck } from "./vr";
@@ -37,7 +38,7 @@ async function entrant(viewer: string | null, r: SeatRequest): Promise<Entrant> 
     if (n <= 0) break;
     left -= n;
     const cat: CardDef["cat"] = c.category === "Energia" ? "E" : c.category === "Treinador" ? "T" : "P";
-    out.push({ n, def: { id: c.id, name: c.name, image: c.image ?? null, rarity: c.rarity && c.rarity !== "None" ? c.rarity : null, cat, kind: (cat === "P" ? c.stage : c.trainerType) ?? null, hp: c.hp ?? null } });
+    out.push({ n, def: { id: c.id, name: c.name, image: c.image ?? null, rarity: c.rarity && c.rarity !== "None" ? c.rarity : null, cat, kind: (cat === "P" ? c.stage : c.trainerType) ?? null, hp: c.hp ?? null, ...battleInfo(c) } });
   }
   if (!out.some((x) => x.def.cat === "P" && x.def.kind === "Básico")) throw new AppError("INVALID_INPUT", "Este deck não tem nenhum Pokémon Básico, então não dá para começar uma partida com ele.");
   if (60 - left < 14) throw new AppError("INVALID_INPUT", "Este deck tem poucas cartas. São precisas pelo menos 14 para dar a mão e os prêmios.");
