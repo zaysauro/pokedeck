@@ -6,7 +6,8 @@ import { ChevronLeft, ChevronRight, ExternalLink, FlipHorizontal2, Glasses, Laye
 import type { VrDeck, VrSource } from "@/lib/vr/types";
 import { copyText } from "@/lib/download";
 import { toast } from "@/components/ui/Toast";
-import { loadSleeves, NO_SLEEVE, saveSleeves, SLEEVES, type SavedSleeves, type SleeveChoice } from "@/lib/vr/sleeves";
+import { loadSleeves, saveSleeves, type SavedSleeves } from "@/lib/vr/sleeve-store";
+import { NO_SLEEVE, SLEEVES, type SleeveChoice } from "@/lib/vr/sleeves";
 import { SleevePicker } from "./SleevePicker";
 import type { CardTableEngine, XrMode } from "./engine/engine";
 

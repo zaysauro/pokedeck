@@ -80,7 +80,7 @@ export default async function VrPage({ searchParams }: { searchParams: Promise<{
           ))}
         </div>
         <p className="mt-14 text-sm text-white/60">
-          Quer ver outras cartas na mesa? <Link href="/decks-tcg/novo" className="text-[var(--accent)] underline-offset-4 hover:underline">Monte um deck</Link> ou abra qualquer deck da <Link href="/comunidade" className="text-[var(--accent)] underline-offset-4 hover:underline">Comunidade</Link>.
+          Quer jogar com alguém? Abra uma <Link href="/mesa" className="text-[var(--accent)] underline-offset-4 hover:underline">mesa de jogo</Link>. Quer ver outras cartas aqui? <Link href="/decks-tcg/novo" className="text-[var(--accent)] underline-offset-4 hover:underline">Monte um deck</Link> ou abra qualquer deck da <Link href="/comunidade" className="text-[var(--accent)] underline-offset-4 hover:underline">Comunidade</Link>.
         </p>
       </div>
     </>

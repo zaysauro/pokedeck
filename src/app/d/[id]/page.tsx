@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ArrowLeft, CalendarDays, Glasses, Pencil } from "lucide-react";
+import { ArrowLeft, CalendarDays, Glasses, Swords, Pencil } from "lucide-react";
 import { getViewer } from "@/server/auth";
 import { getDeck, listComments } from "@/server/community";
 import { FORMATS, labelOf } from "@/lib/social/types";
@@ -76,7 +76,10 @@ export default async function DeckPage({ params }: Params) {
             <div className="mt-6 flex flex-wrap items-center gap-2">
               {deck.status === "published" && <DeckActions deckId={deck.id} title={deck.title} likes={deck.likes} liked={deck.liked} saved={deck.saved} signedIn={Boolean(viewer)} />}
               {deck.cards.length > 0 && (
+                <>
+                <Link href={`/mesa?deck=deck:${deck.id}`} prefetch={false} className="flex h-11 items-center gap-2 rounded-full border border-white/15 px-4 text-sm text-white/80 hover:border-white/40"><Swords size={15} /> Jogar com este deck</Link>
                 <Link href={`/vr?source=deck:${deck.id}`} prefetch={false} className="flex h-11 items-center gap-2 rounded-full border border-white/15 px-4 text-sm text-white/80 hover:border-white/40"><Glasses size={15} /> Pegar na mão (3D/VR)</Link>
+                </>
               )}
               {mine && (
                 <Link href={`/decks-tcg/${deck.id}`} className="flex h-11 items-center gap-2 rounded-full border border-white/15 px-4 text-sm text-white/80 hover:border-white/40"><Pencil size={14} /> Editar</Link>
