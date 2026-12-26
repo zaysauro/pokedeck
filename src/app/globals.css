@@ -16,7 +16,9 @@
   --color-soft: #c9c7cf;
   --color-gold: #d9b56a;
 
-  --font-display: var(--font-serif), "Times New Roman", serif;
+  /* the --font-* on the right come from next/font, set on <html> in layout.tsx: these are resolved there,
+     so on <body> they would be empty. Not "--font-serif": Tailwind already owns that name. */
+  --font-display: var(--font-instrument), "Times New Roman", serif;
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 
