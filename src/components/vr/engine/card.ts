@@ -33,6 +33,15 @@ export function createCardGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** When each spot of a card disappears (0 = first, 1 = last). The particles use the same map. */
+export const GONE_GLSL = /* glsl */ `
+float ghash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ghash(i), ghash(i + vec2(1.0, 0.0)), f.x), mix(ghash(i + vec2(0.0, 1.0)), ghash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float goneAt(vec2 u) { return clamp(gnoise(u * vec2(5.0, 7.0)) * 0.42 + gnoise(u * vec2(19.0, 26.0)) * 0.2 + u.y * 0.38, 0.0, 1.0); }`;
+
 const VERT = /* glsl */ `
 attribute float aFace;
 varying vec2 vUv; varying float vFace; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec3 vView;
@@ -47,11 +56,14 @@ void main() {
 
 const FRAG = /* glsl */ `
 uniform sampler2D uFront; uniform sampler2D uBack;
-uniform float uReady, uFoil, uHover, uDim, uTime, uSleeve, uBackFoil;
+uniform float uReady, uFoil, uHover, uDim, uTime, uSleeve, uBackFoil, uGone;
 uniform vec3 uFilm;
 varying vec2 vUv; varying float vFace; varying vec3 vN; varying vec3 vT; varying vec3 vB; varying vec3 vView;
+${GONE_GLSL}
 vec3 rainbow(float t) { return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))); }
 void main() {
+  float gone = uGone > 0.0 ? goneAt(vUv) - uGone * 1.04 : 1.0;
+  if (gone < 0.0) discard;
   vec3 N = normalize(vN), V = normalize(vView);
   vec3 col;
   float gloss = 0.0;
@@ -84,6 +96,7 @@ void main() {
   float rim = 1.0 - smoothstep(0.0, 0.0034, min(e.x, e.y));
   col = mix(col, vec3(1.0, 0.36, 0.09), uHover * (rim * 0.9 + 0.04));
   col *= 1.0 - uDim * 0.72;
+  col = mix(col, vec3(1.0, 0.52, 0.16) * 1.6, 1.0 - smoothstep(0.0, 0.07, gone));
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
@@ -91,7 +104,7 @@ void main() {
 const FOIL: Record<RarityTier, number> = { 0: 0, 1: 0.12, 2: 0.24, 3: 0.36 };
 
 export type CardMaterial = THREE.ShaderMaterial & {
-  uniforms: Record<"uFront" | "uBack" | "uReady" | "uFoil" | "uHover" | "uDim" | "uTime" | "uSleeve" | "uFilm" | "uBackFoil", THREE.IUniform>;
+  uniforms: Record<"uFront" | "uBack" | "uReady" | "uFoil" | "uHover" | "uDim" | "uTime" | "uSleeve" | "uFilm" | "uBackFoil" | "uGone", THREE.IUniform>;
 };
 
 export function createCardMaterial(back: THREE.Texture, blank: THREE.Texture, tier: RarityTier): CardMaterial {
@@ -100,7 +113,7 @@ export function createCardMaterial(back: THREE.Texture, blank: THREE.Texture, ti
     uniforms: {
       uFront: { value: blank }, uBack: { value: back }, uReady: { value: 0 }, uFoil: { value: FOIL[tier] },
       uHover: { value: 0 }, uDim: { value: 0 }, uTime: { value: 0 },
-      uSleeve: { value: 0 }, uFilm: { value: new THREE.Color() }, uBackFoil: { value: 0 },
+      uSleeve: { value: 0 }, uFilm: { value: new THREE.Color() }, uBackFoil: { value: 0 }, uGone: { value: 0 },
     },
   }) as unknown as CardMaterial;
 }

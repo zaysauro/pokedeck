@@ -19,8 +19,8 @@ export const RULES: RulePage[] = [
   { title: "O seu turno", lines: [
     "1. Compre uma carta. A mesa já faz isso por você.",
     "2. Faça, na ordem que quiser, o que a página seguinte explica.",
-    "3. Ataque, se puder. O ataque encerra o turno.",
-    "4. Toque em Passar turno.",
+    "3. Ataque, se puder: toque no nome do ataque ou arraste o seu Ativo até o Ativo do adversário.",
+    "4. O ataque encerra o turno. Sem atacar, toque em Passar turno.",
     "No primeiro turno da partida, quem começa não ataca e não usa Apoiador.",
   ] },
   { title: "O que fazer no turno", lines: [
@@ -35,12 +35,12 @@ export const RULES: RulePage[] = [
     "O Ativo precisa ter ligadas as energias pedidas pelo ataque. Elas continuam ligadas, a menos que a carta mande descartar.",
     "Dano: comece pelo valor do ataque e some os bônus das cartas.",
     "Fraqueza: em geral dobra o dano (×2). Resistência: em geral tira 30. Não valem para Pokémon no Banco.",
-    "Marque o dano no Pokémon atingido, de 10 em 10.",
+    "A mesa confere a energia, calcula o dano e joga as moedas. Você só informa o que ela não consegue contar.",
     "Se o dano chega ao PS, ele é nocauteado.",
   ] },
   { title: "Nocaute e prêmios", lines: [
-    "O dono manda o Pokémon e tudo que está ligado a ele para o descarte.",
-    "Quem nocauteou pega 1 prêmio. São 2 se o Pokémon for ex, EX, GX ou V, e 3 se for VMAX ou Mega Evolução ex. A carta diz quantos.",
+    "O Pokémon e tudo que está ligado a ele vão sozinhos para o descarte.",
+    "Quem nocauteou recebe 1 prêmio. São 2 se o Pokémon for ex, EX, GX ou V, e 3 se for VMAX ou Mega Evolução ex. A carta diz quantos.",
     "O dono do nocauteado escolhe um Pokémon do Banco para ser o novo Ativo.",
     "Sem Pokémon para colocar no lugar, perde a partida.",
   ] },
@@ -57,7 +57,7 @@ export const RULES: RulePage[] = [
     "Item ou Apoiador solto sobre a mesa é usado e vai para o descarte.",
     "Arraste um Pokémon do Banco até o Ativo para trocar os dois.",
     "Procurar abre o seu baralho. Ao fechar, ele é embaralhado.",
-    "A mesa cuida das cartas e não julga as jogadas. Os efeitos, vocês leem e resolvem juntos.",
+    "A mesa aplica o dano e os efeitos comuns dos ataques. Habilidades, Treinadores e textos raros, vocês resolvem.",
     "Se uma carta contradiz as regras, vale o que está na carta.",
   ] },
 ];

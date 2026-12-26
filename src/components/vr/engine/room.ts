@@ -129,7 +129,7 @@ export function createPlate(w: number, h: number, draw: (c: CanvasRenderingConte
 
 export type ButtonId = "prev" | "next" | "fan" | "tidy" | "center" | "up" | "down" | "deck" | "sleeve" | "exit"
   // match table
-  | "draw" | "go" | "coin" | "search" | "shuffle" | "rules" | "less" | "more" | "mark" | "book-prev" | "book-next";
+  | "draw" | "go" | "coin" | "search" | "shuffle" | "rules" | "less" | "more" | "mark" | "attack0" | "attack1" | "attack2" | "book-prev" | "book-next";
 export interface DeskButton { id: ButtonId; mesh: THREE.Mesh; pose: Pose; hover: number; press: number }
 export const BUTTON_W = 0.06, BUTTON_H = 0.026;
 
