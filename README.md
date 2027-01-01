@@ -2,13 +2,13 @@
 
 # 🃏 PokéDeck
 
-### A collectible Pokédex and team builder that feels like holding the cards.
+### A collectible Pokédex, deck builder and playable card table, in the browser or in VR.
 
-Browse every species in the National Pokédex as collectible cards, dive into full entries with official art and evolution chains, and build six-Pokémon decks fanned out like a real hand, with type-balance analysis.
+Browse every species in the National Pokédex as collectible cards, dive into full entries with official art and evolution chains, and build six-Pokémon decks fanned out like a real hand, with type-balance analysis. Then build a 60-card TCG deck and play it against a friend.
 
 [![Live demo](https://img.shields.io/badge/▶_Live_demo-pokedeck.sistemakumo.com.br-EF4444?style=for-the-badge)](https://pokedeck.sistemakumo.com.br)
 
-[![Next.js](https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)](https://nextjs.org)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
 [![Tailwind](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
@@ -25,6 +25,11 @@ Browse every species in the National Pokédex as collectible cards, dive into fu
 - 🎴 **Team Builder.** Multiple decks with name, description and cover, up to **6** Pokémon each. Drag to reorder, and a fanned card layout with overlap, rotation, perspective and hover expansion. Duplicate, export/import JSON and share by link.
 - 🧮 **Deck analysis.** Defensive matrix, shared weaknesses, resistances and immunities, offensive coverage by STAB, type distribution, average stats and type suggestions.
 - 🃏 **Real TCG cards** (`/cards`). Physical Pokémon TCG cards released in Brazil (via TCGdex), with combinable filters (series, set, rarity, type, illustrator, HP, stage), high-res scans, attacks and energy costs, and per-set completion percentage.
+- ⚔️ **Match table** (`/mesa`). Two players share a 3D table through an invite link, or one player tests a deck alone. The table deals hands and prizes, keeps each hand private, works out attack damage and knockouts, and shows a scoreboard. A rules guide in Portuguese is one tap away.
+- 🛠️ **60-card TCG decks** (`/decks-tcg`). Build lists from real cards, start from a ready-made one, and keep them private or publish them. Your own, saved and community decks can all sit at the table.
+- 🥽 **Cards in 3D, VR and AR** (`/vr`). Pick up a deck and look at the cards in your hands through WebXR, or with the mouse or touch on a regular screen. Includes card sleeves.
+- 🏆 **Wins and ranking.** Finished matches between two signed-in players count toward a win counter and a ranking.
+- 👥 **Community and trading.** Public profiles, published decks with likes and comments, following, card collections, trade matches and messages.
 - ❤️ **Collection.** Favorite cards, mark "have" (with duplicates) and "want" (wishlist).
 - ⚖️ **Compare** up to 4 Pokémon with overlaid radar charts.
 - ⌘ **Global search** palette (⌘K or `/`) on every page.
@@ -38,20 +43,35 @@ npm run dev                 # http://localhost:3000
 npm run build && npm start  # production build
 ```
 
-No environment variables are needed to browse the Pokédex, decks and cards.
+No environment variables are needed to browse the Pokédex, teams and cards. Accounts, community, trading and matches need a [Neon](https://neon.tech) Postgres database with Neon Auth. Put these in `.env.local`, which Git ignores:
+
+| Variable | Used for |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection for the app |
+| `DATABASE_URL_UNPOOLED` | Direct connection used by the migrations (optional, falls back to `DATABASE_URL`) |
+| `NEON_AUTH_BASE_URL` | Neon Auth address |
+| `NEON_AUTH_COOKIE_SECRET` | Secret that signs the session cookie |
+| `NEXT_PUBLIC_SITE_URL` | Public address of the site (optional) |
+
+```bash
+DATABASE_URL=postgres://... npm run db:migrate   # applies db/migrations in order
+```
 
 ## 🧱 Tech stack
 
-Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Motion (Framer Motion) · Lucide Icons · TanStack Virtual · idb-keyval (IndexedDB)
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Motion (Framer Motion) · Lucide Icons · TanStack Virtual · idb-keyval (IndexedDB) · Three.js + WebXR · Neon Postgres + Neon Auth
 
 ```
 src/
-  app/        routes (/, /pokedex, /pokemon/[id], /teams, /teams/[id], /teams/share, /favorites, /compare, /search, /cards)
-  app/api/    National Pokédex index (static, revalidated daily)
-  components/ cards, deck (fan), pokedex, detail, team, compare, home, nav, ui, charts
+  app/        routes (/, /pokedex, /pokemon/[id], /teams, /teams/[id], /teams/share, /favorites, /compare, /search, /cards,
+              /decks-tcg, /d/[id], /mesa, /vr, /comunidade, /u/[username], /colecao, /trocas, /mensagens, /conta)
+  app/api/    National Pokédex index (static, revalidated daily), TCG proxy, match table, social
+  components/ cards, deck (fan), pokedex, detail, team, compare, home, nav, ui, charts, tcg, social, mesa, vr
   hooks/      usePokedex (index + cache), useCollection (favorites, decks, prefs), useTilt, useMembers
   services/   pokeapi.ts (GraphQL + REST), tcgdex.ts, server-side only
-  lib/        types, constants and pt-BR translations, type chart, palettes, filters, sprites, storage
+  server/     database access: auth, community, trading, matches, ranking
+  lib/        types, constants and pt-BR translations, type chart, palettes, filters, sprites, storage, match rules (mesa)
+db/           SQL migrations and database tests
 ```
 
 ## 🧠 Engineering notes
@@ -60,9 +80,13 @@ src/
 
 **TCG cards.** Source: [TCGdex](https://tcgdex.dev) in `pt`, which holds the physical cards released in Brazil. Filters TCGdex supports are passed straight to the API; series, release order, alphabetical sort, "with image only" and pagination are applied server-side because the API lacks per-card dates and reliable OR filters. Responses are cached (6–24 h), identical concurrent requests are deduplicated, and images are WebP from the TCGdex CDN (low-res in grids, high-res in detail).
 
+**Match table.** The server holds the match state and applies every move, and each player receives only what they are allowed to see. The rules live in `lib/mesa`, separate from the 3D scene, and the same scene engine serves the screen, VR and AR.
+
+**Accounts and privacy.** Row-level security in Postgres decides who can read each row, so a private deck stays private on every route.
+
 **Images.** URLs from [PokeAPI/sprites](https://github.com/PokeAPI/sprites) with automatic fallback: preferred → Official Artwork → Pokémon HOME → classic sprite → placeholder. Lazy-loaded `<img>` straight from the CDN instead of reprocessing thousands of files.
 
-**Persistence.** Favorites, decks and preferences live in IndexedDB (localStorage fallback) behind a storage layer (`lib/storage.ts` + `hooks/useCollection.ts`) that can be swapped for an authenticated backend.
+**Persistence.** Favorites, six-Pokémon teams and preferences live in IndexedDB (localStorage fallback) behind a storage layer (`lib/storage.ts` + `hooks/useCollection.ts`). TCG decks, collections and matches live in Postgres.
 
 **Language.** The UI is in Brazilian Portuguese. PokéAPI has almost no pt-BR content, so types, stats, egg groups, habitats and generations are translated locally.
 
@@ -70,7 +94,7 @@ src/
 
 - Data: [PokéAPI](https://pokeapi.co/) (REST and GraphQL) and [TCGdex](https://tcgdex.dev)
 - Images: [PokeAPI/sprites](https://github.com/PokeAPI/sprites)
-- Typography: Instrument Serif, Geist and Geist Mono
+- Typography: Instrument Serif, Geist, Geist Mono and Kanit (match table)
 
 ## ⚖️ Legal
 
