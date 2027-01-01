@@ -66,9 +66,10 @@ Open the site in the headset browser and enter VR from the page. There is nothin
 npm install
 npm run dev                 # http://localhost:3000
 npm run build && npm start  # production build
+npm test                    # match rules (needs Node 22.18 or newer)
 ```
 
-No environment variables are needed to browse the Pokédex, teams and cards. Accounts, community, trading and matches need a [Neon](https://neon.tech) Postgres database with Neon Auth. Put these in `.env.local`, which Git ignores:
+No environment variables are needed to browse the Pokédex, teams and cards. Accounts, community, trading and matches need a [Neon](https://neon.tech) Postgres database with Neon Auth. Copy `.env.example` to `.env.local`, which Git ignores:
 
 | Variable | Used for |
 | --- | --- |
@@ -97,6 +98,7 @@ src/
   server/     database access: auth, community, trading, matches, ranking
   lib/        types, constants and pt-BR translations, type chart, palettes, filters, sprites, storage, match rules (mesa)
 db/           SQL migrations and database tests
+tests/        match rules: turns, attacks, hidden cards, random matches
 ```
 
 ## 🧠 Engineering notes
@@ -114,6 +116,12 @@ db/           SQL migrations and database tests
 **Persistence.** Favorites, six-Pokémon teams and preferences live in IndexedDB (localStorage fallback) behind a storage layer (`lib/storage.ts` + `hooks/useCollection.ts`). TCG decks, collections and matches live in Postgres.
 
 **Language.** The UI is in Brazilian Portuguese. PokéAPI has almost no pt-BR content, so types, stats, egg groups, habitats and generations are translated locally.
+
+**Checks.** Every push runs lint, rule tests, build, dependency audit, migrations and access-rule tests. `/api/health` reports whether the site reaches its database, and a scheduled job checks the live site every six hours.
+
+## 🚦 Status and roadmap
+
+Live and in use as a fan project. Next: try the match table on a real headset with two people, and keep a local copy of the card catalogue for when TCGdex is unavailable. There are no plans to monetize it.
 
 ## 🙏 Credits
 
