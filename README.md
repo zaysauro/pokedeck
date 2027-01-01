@@ -14,9 +14,34 @@ Browse every species in the National Pokédex as collectible cards, dive into fu
 [![Tailwind](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 [![PokéAPI](https://img.shields.io/badge/data-PokéAPI-FFCB05?style=flat-square)](https://pokeapi.co)
 
+<a href="https://pokedeck.sistemakumo.com.br/mesa">
+  <img src="docs/screenshots/vr-attack.gif" alt="A match in VR: one hand holds a fan of cards, the other points at the attack Grito Flamejante. It deals 190 damage, the defending card breaks into particles and the attacker draws a prize card" width="760" />
+</a>
+
+*An attack in VR: point, pull the trigger, and the knocked-out card falls apart.*
+
 </div>
 
 ---
+
+## 🥽 In VR
+
+Open the site in the headset browser and enter VR from the page. There is nothing to install.
+
+| The match table (`/mesa`) | Cards in your hands (`/vr`) |
+| --- | --- |
+| ![The match table in VR, with a fan of cards in the left hand, both boards, life bars and the attack buttons](docs/screenshots/vr-table.webp) | ![A fan of illustrated cards in the left hand and a single Pikachu card held in the right hand](docs/screenshots/vr-hand.webp) |
+
+<sub>VR images recorded from the running app with an emulated Meta Quest 3.</sub>
+
+## 🖥️ In the browser
+
+| | |
+| --- | --- |
+| ![The same match table on a regular screen, with the scoreboard and attack buttons](docs/screenshots/table.webp) | ![The 60-card deck editor with basic energies, card list and the save and play button](docs/screenshots/deck-editor.webp) |
+| **Match table**, by mouse or touch | **60-card deck editor** |
+| ![The home page with Charizard](docs/screenshots/home.webp) | ![The real TCG cards page with a fan of illustrated cards](docs/screenshots/cards.webp) |
+| **Pokédex** | **Real TCG cards** |
 
 ## ✨ What you can do
 
