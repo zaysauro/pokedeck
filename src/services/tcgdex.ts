@@ -14,6 +14,9 @@ import type {
  */
 const API = `https://api.tcgdex.net/v2/${TCG_LANG}`;
 const HOUR = 3600;
+/** TCGdex drops connections now and then: give up on a stuck answer and try again a little later. */
+const TIMEOUT = 10_000;
+const RETRIES = 2;
 /** Series that are not physical cards (TCG Pocket is a mobile game). */
 const EXCLUDED_SERIES = new Set(["tcgp"]);
 
@@ -26,13 +29,13 @@ async function get<T>(path: string, revalidate = 6 * HOUR): Promise<T> {
   const p = (async () => {
     for (let attempt = 0; ; attempt++) {
       try {
-        const res = await fetch(url, { next: { revalidate, tags: ["tcgdex"] } });
+        const res = await fetch(url, { next: { revalidate, tags: ["tcgdex"] }, signal: AbortSignal.timeout(TIMEOUT) });
         if (res.status === 404) throw new TcgNotFound(path);
         if (!res.ok) throw new Error(`TCGdex ${res.status} em ${path}`);
         return (await res.json()) as T;
       } catch (e) {
-        if (e instanceof TcgNotFound || attempt >= 1) throw e;
-        await new Promise((r) => setTimeout(r, 400));
+        if (e instanceof TcgNotFound || attempt >= RETRIES) throw e;
+        await new Promise((r) => setTimeout(r, 400 * 3 ** attempt));
       }
     }
   })();

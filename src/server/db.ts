@@ -15,7 +15,9 @@ export const dbConfigured = () => Boolean(process.env.DATABASE_URL);
 function pool(): Pool {
   const url = process.env.DATABASE_URL;
   if (!url) throw new AppError("SERVICE_UNAVAILABLE");
-  g.__pdPool ??= new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
+  // pg already treats these modes as verify-full; saying so keeps the certificate check when pg 9 changes their meaning
+  const connectionString = url.replace(/sslmode=(prefer|require|verify-ca)\b/, "sslmode=verify-full");
+  g.__pdPool ??= new Pool({ connectionString, max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8_000 });
   return g.__pdPool;
 }
 
